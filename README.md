@@ -75,10 +75,16 @@ uv pip install --python .venv/bin/python -r requirements.txt
 
 - **Cohere key:** put `COHERE_API_KEY=...` in `.env` at the repo root (git-ignored). Check it with `.venv/bin/python -m extraction.smoke_test`.
 - **Model:** copy the exported `mi_model.joblib` (or `mi_model.json`) into `models/`, or set `MODEL_PATH` in `.env`. Until it is there, `/predict` answers with `"model_status": "pending"` and no probability. `backend/tests/fixtures/mi_model_rounded.json` holds rounded weights for tests only.
-- **Endpoints:** `GET /health`, `POST /predict`, `POST /extract`, `POST /update`. Request and response schemas are at `http://localhost:8000/docs`.
+- **Exa key (optional):** `EXA_API_KEY=...` in `.env` turns on evidence search.
+- **Endpoints:** `GET /health`, `POST /predict`, `POST /extract`, `POST /update`, `POST /evidence/search` (Exa search on an allow-list of guideline and journal sites, reranked by Cohere), `POST /review/draft` (Cohere drafts review items that cite facts and passages). Request and response schemas are at `http://localhost:8000/docs`.
+- **Uncertainty interval:** `/predict` returns `interval` only when the model file has a `bootstrap` section (refit coefficients exported by the notebook). Without it, `interval` is null.
 - **Tests:** `.venv/bin/python -m pytest` (three tests call Cohere for real; add `-k "not live"` to skip them).
 
-The frontend is a static page: `open frontend/index.html`. It does not call the backend yet.
+The backend also serves the UI: open `http://localhost:8000/` once it is running. The page can still be opened as a file (`open frontend/index.html`); it then looks for the backend at `http://localhost:8000`, or wherever `?api=http://host:port` points.
+
+- The probability and the "Why this estimate" list come from `POST /predict`. A tag beside the probability says **Live model** when they do. If the backend is not running or the model file is missing, the page shows an illustrative number and the tag says so.
+- **Extract with Cohere** on the Patient chart tab sends the admission note to `POST /extract` and re-scores with the facts it returns.
+- The copilot answers, scribe transcript and patient view are still scripted in the page.
 
 ## Responsible use
 
