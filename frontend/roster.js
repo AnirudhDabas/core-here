@@ -133,6 +133,7 @@ function announceNewResults() {
 function tickRoster() {
   if (view === 'patients' && !selectedId && document.getElementById('directoryRows') && !document.activeElement?.matches?.('[data-care-status]')) renderRows();
   announceNewResults();
+  queueWatch();
 }
 setInterval(tickRoster, 30000);
 
@@ -246,6 +247,7 @@ function mountCareStatus(p) {
     const reason = document.querySelector('#patientContent .summary-reason');
     const s = careStatus(p, h);
     reason?.insertAdjacentHTML('afterend', `<div class="summary-status"><span class="eyebrow">CARE STATUS</span>${careStatusMarkup(p, h, {compact: true})}<span class="ss-why">${escapeHtml(s.manual ? (s.newer ? 'New result since this was set' : s.why) : 'Auto · ' + s.why)}</span>${(p.careStatusLog || []).length ? `<button class="text-button" data-go="overtime">History →</button>` : ''}</div>`);
+    if (p.insight && !p.insight.loading) reason?.nextElementSibling?.insertAdjacentHTML('afterend', `<div class="summary-insight">${insightMarkup(p)}</div>`);
   }
   if (activeTab === 'assessment' || activeTab === 'encounter') {
     const right = document.querySelector('#patientContent .notes-layout > .notes-column:last-child')
@@ -257,6 +259,7 @@ function mountCareStatus(p) {
     right?.insertAdjacentHTML('afterbegin', careStatusPanel(p, {title: 'Care status over time'}));
   }
   bindCareStatus(document.getElementById('main'), render);
+  bindInsights(document.getElementById('patientContent'), render);
 }
 function careStatusMarkup(p, h, {compact = false} = {}) {
   const s = careStatus(p, h), [, label, tone] = careStatusInfo(s.id), autoLabel = careStatusInfo(s.auto.id)[1];
@@ -402,14 +405,14 @@ async function generateHandoff() {
 /* ---- 2. Ask the board ---- */
 let askState = null;   // null | {question, loading} | {question, ...AskResponse} | {question, error}
 const askIds = () => (askState && askState.patient_ids?.length) ? new Set(askState.patient_ids) : null;
-async function askBoard(question) {
+async function askBoard(question, {voice = false} = {}) {
   question = question.trim();
   if (!question) return;
-  askState = {question, loading: true};
+  askState = {question, voice, loading: true};
   renderRows();
   try {
     const r = await api('/board/ask', {patients: boardSnapshot(), question, as_of: clockLabel()});
-    askState = {question, ...r, actions: (r.actions || []).map(a => { const p = patients.find(x => x.id === a.patient_id); return {...a, state: 'pending', from: p ? careStatusInfo(careStatus(p, elapsedHours(p)).id)[1] : ''}; })};
+    askState = {question, voice, ...r, actions: (r.actions || []).map(a => { const p = patients.find(x => x.id === a.patient_id); return {...a, state: 'pending', from: p ? careStatusInfo(careStatus(p, elapsedHours(p)).id)[1] : ''}; })};
   }
   catch (e) { askState = {question, error: e.message}; }
   renderRows();
@@ -417,11 +420,11 @@ async function askBoard(question) {
 function askMarkup() {
   if (!askState) return '';
   const s = askState;
-  if (s.loading) return `<div class="ask-result"><span class="spinner" aria-hidden="true"></span><span>Asking Cohere: “${escapeHtml(s.question)}”…</span></div>`;
+  if (s.loading) return `<div class="ask-result"><span class="spinner" aria-hidden="true"></span><span>${s.voice ? '🎙 Heard' : 'Asking Cohere'}: “${escapeHtml(s.question)}”…</span></div>`;
   if (s.error) return `<div class="ask-result error"><span>“${escapeHtml(s.question)}”: ${escapeHtml(s.error)}</span><button class="text-button" data-ask-clear>Clear</button></div>`;
   const names = s.patient_ids.map(id => patients.find(p => p.id === id)).filter(Boolean);
   const open = s.open_patient_id && patients.find(p => p.id === s.open_patient_id);
-  return `<div class="ask-result"><div class="ask-main"><span class="ask-q">“${escapeHtml(s.question)}”</span><p>${escapeHtml(s.answer)}</p>${actionsMarkup(s.actions || [])}
+  return `<div class="ask-result"><div class="ask-main"><span class="ask-q">${s.voice ? '🎙 Heard: ' : ''}“${escapeHtml(s.question)}”</span><p>${escapeHtml(s.answer)}</p>${actionsMarkup(s.actions || [])}
       <div class="ask-chips">${names.map(p => `<button class="ask-chip" data-open-patient="${escapeHtml(p.id)}">${escapeHtml(p.name)}</button>`).join('')}${open ? `<button class="button small primary" data-open-patient="${escapeHtml(open.id)}">Open ${escapeHtml(open.name)} →</button>` : ''}</div>
       ${(s.tool_calls?.length || s.reasoning?.length) ? `<details class="ask-trace"><summary>How it answered</summary>${s.tool_calls.map(t => `<code>${escapeHtml(t)}</code>`).join('')}${(s.reasoning || []).map(r => `<p>${escapeHtml(r)}</p>`).join('')}</details>` : ''}</div>
     <div class="ask-side"><small>${names.length ? `Board filtered to ${names.length} patient${names.length > 1 ? 's' : ''}` : 'No patients matched'} · ${escapeHtml(s.model)}</small><button class="text-button" data-ask-clear>Clear</button></div></div>`;
@@ -484,4 +487,157 @@ function bindActions(root) {
     renderRows();
   });
   root.querySelectorAll('[data-act-open]').forEach(b => b.onclick = () => { openPatient(b.dataset.actOpen); setTab('encounter'); });
+}
+
+
+/* ===== Result watcher =====
+   Runs on its own whenever a new troponin reaches the board for a scored patient: Cohere writes one cited line
+   on the flag and may suggest a status. The suggestion changes nothing until someone approves it. */
+const watchQueue = [];
+let watching = false, watchOff = false;
+const tropKey = (p, h) => JSON.stringify(visibleTroponins(p, h).map(o => o.id));
+function queueWatch() {
+  if (watchOff) return;
+  patients.forEach(p => {
+    if (!p.extraction || !p.confirmed) return;
+    const h = elapsedHours(p), key = tropKey(p, h);
+    if (p.watchBase === undefined) { p.watchBase = key; return; }          // first sighting: baseline, no call
+    if (p.watchBase === key || watchQueue.some(q => q.id === p.id)) return;
+    p.watchBase = key;
+    watchQueue.push({id: p.id, key});
+  });
+  runWatch();
+}
+function watchBaseline() {
+  patients.forEach(p => { if (p.extraction && p.confirmed && p.watchBase === undefined) p.watchBase = tropKey(p, elapsedHours(p)); });
+}
+function refreshBoard() {
+  if (view === 'patients' && !selectedId && document.getElementById('directoryRows') && !document.activeElement?.matches?.('[data-care-status]')) renderRows();
+}
+async function runWatch() {
+  if (watching) return;
+  watching = true;
+  while (watchQueue.length) {
+    const {id, key} = watchQueue.shift();
+    const p = patients.find(x => x.id === id);
+    if (!p) continue;
+    const snap = boardSnapshot().find(x => x.id === id);
+    p.insight = {key, loading: true};
+    refreshBoard();
+    try {
+      const r = await api('/board/watch', snap);
+      p.insight = r.line || r.proposed_status ? {key, line: r.line, cited: r.cited_text || {}, model: r.model, at: new Date(nowMs()).toISOString(),
+        proposal: r.proposed_status ? {status: r.proposed_status, reason: r.status_reason, state: 'pending'} : null} : null;
+    } catch (e) {
+      p.insight = null;
+      if (/not configured|COHERE|503/i.test(e.message)) { watchOff = true; watchQueue.length = 0; }
+    }
+    persist();
+    refreshBoard();
+  }
+  watching = false;
+}
+function insightMarkup(p) {
+  const i = p.insight;
+  if (!i) return '';
+  if (i.loading) return '<span class="insight loading"><span class="spinner" aria-hidden="true"></span>Cohere is reading the new result…</span>';
+  const cites = Object.values(i.cited || {}).join('\n');
+  const prop = i.proposal;
+  const propHtml = !prop ? '' : prop.state === 'pending'
+    ? `<span class="insight-prop" data-stop><span>Suggests <b>${escapeHtml(prop.status)}</b>${prop.reason ? ': ' + escapeHtml(prop.reason) : ''}</span><button class="mini-btn ok" data-insight-approve="${escapeHtml(p.id)}">Approve</button><button class="mini-btn" data-insight-dismiss="${escapeHtml(p.id)}" aria-label="Dismiss suggestion">✕</button></span>`
+    : prop.state === 'approved' ? `<span class="insight-prop done">✓ ${escapeHtml(prop.status)} approved</span>` : '';
+  return `<span class="insight" title="${escapeHtml('From the board:\n' + cites)}">${i.line ? `<span class="insight-line"><b aria-hidden="true">✦</b> ${escapeHtml(i.line)}</span>` : ''}${propHtml}</span>`;
+}
+function bindInsights(root, onChange = renderRows) {
+  root.querySelectorAll('[data-stop]').forEach(el => el.addEventListener('click', e => e.stopPropagation()));
+  root.querySelectorAll('[data-insight-approve]').forEach(b => b.onclick = e => {
+    e.stopPropagation();
+    const p = patients.find(x => x.id === b.dataset.insightApprove), prop = p?.insight?.proposal;
+    const id = prop && CARE_STATUSES.find(x => x[1] === prop.status)?.[0];
+    if (!id) return;
+    setCareStatus(p, id, {via: 'the result watcher'});
+    prop.state = 'approved'; persist();
+    toast(`${p.name}: ${prop.status}.`);
+    onChange();
+  });
+  root.querySelectorAll('[data-insight-dismiss]').forEach(b => b.onclick = e => {
+    e.stopPropagation();
+    const p = patients.find(x => x.id === b.dataset.insightDismiss);
+    if (p?.insight?.proposal) { p.insight.proposal.state = 'dismissed'; persist(); onChange(); }
+  });
+}
+
+/* ===== Voice commands: speak to Ask the board (Cohere Transcribe → the agent → approval cards) ===== */
+let mic = null;   // null | {recorder} | 'working'
+function setMic(state, level = 0) {
+  const b = document.getElementById('askMic');
+  if (!b) return;
+  b.dataset.state = state;
+  b.style.setProperty('--lvl', Math.min(1, level * 6).toFixed(2));
+  b.setAttribute('aria-label', state === 'listening' ? 'Stop and send' : state === 'working' ? 'Transcribing' : 'Speak a request');
+  b.title = state === 'listening' ? 'Listening… click to send' : state === 'working' ? 'Transcribing with Cohere…' : 'Speak to the board (e.g. “Mark bed 12 for cardiology consult”)';
+}
+async function toggleMic() {
+  if (mic === 'working') return;
+  let rec, client;
+  try {
+    const [r, c] = await Promise.all([import('./voice-recorder.mjs'), import('./voice-client.mjs')]);
+    rec = r; client = c.voiceClient;
+  } catch { toast('Voice is not available in this browser. Type instead.'); return; }
+  if (!mic) {
+    const recorder = new rec.VoiceRecorder({maxSeconds: 20});
+    mic = {recorder};
+    setMic('listening');
+    try {
+      await recorder.start({onLevel: ({level}) => setMic('listening', level), onLimit: () => toggleMic(),
+        onFailure: e => { mic = null; setMic('idle'); toast(e.message); }});
+    } catch (e) { mic = null; setMic('idle'); toast(e.message); }
+    return;
+  }
+  const {recorder} = mic;
+  mic = 'working';
+  setMic('working');
+  try {
+    const blob = await recorder.stop();
+    if (!blob) throw new Error('Nothing was recorded. Try again.');
+    const wav = await rec.convertToWav(blob, 20);
+    const id = crypto.randomUUID();
+    const r = await client.transcribe(wav, {turn_id: id, request_id: id, language: 'en'});
+    const input = document.getElementById('askInput');
+    if (input) input.value = r.text;
+    askBoard(r.text, {voice: true});
+  } catch (e) { toast(e.message); }
+  finally { mic = null; setMic('idle'); }
+}
+
+/* ===== Shift replay: plays the clock forward so results arrive, flags fire and the watcher runs ===== */
+const REPLAY_STEP_MIN = 10, REPLAY_EVERY_MS = 1500;
+let replay = null;   // {timer, startOffset}
+function replayLabel() {
+  if (!replay) return '▶ Replay shift';
+  return `❚❚ Pause · +${minutesLabel((clockOffsetMs - replay.startOffset) / 3.6e6)}`;
+}
+function paintReplay() {
+  const b = document.getElementById('replayBtn');
+  if (b) { b.textContent = replayLabel(); b.classList.toggle('playing', !!replay); b.setAttribute('aria-pressed', String(!!replay)); }
+}
+function stepReplay() {
+  setClockOffset(clockOffsetMs + REPLAY_STEP_MIN * 60000);
+  refreshBoard();
+  announceNewResults();
+  queueWatch();
+  paintReplay();
+  if (patients.every(p => (elapsedHours(p) ?? Infinity) >= WINDOW_HOURS)) { stopReplay(); toast('Replay finished: every patient has passed the 6-hour window.'); }
+}
+function startReplay() {
+  if (replay) { stopReplay(); return; }
+  replay = {startOffset: clockOffsetMs, timer: setInterval(stepReplay, REPLAY_EVERY_MS)};
+  toast(`Replaying the shift: +${REPLAY_STEP_MIN} min every ${REPLAY_EVERY_MS / 1000} s. Click again to pause.`);
+  paintReplay();
+}
+function stopReplay() {
+  if (!replay) return;
+  clearInterval(replay.timer);
+  replay = null;
+  paintReplay();
 }

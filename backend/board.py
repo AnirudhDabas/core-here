@@ -502,3 +502,77 @@ def _ask(req: AskRequest, client, model: str) -> AskResponse:
             ids.append(a.patient_id)
     return AskResponse(answer=answer, patient_ids=ids, open_patient_id=open_id, tool_calls=calls,
                        reasoning=[r for r in reasoning if r][:4], dropped=dropped, model=model, actions=actions)
+
+
+# ===== Result watcher: runs on its own when a new result reaches the board =====
+
+class _ChangeDraft(BaseModel):
+    line: str = Field(description="one sentence, at most 25 words")
+    cites: list[str]
+    proposed_status: str = Field("", description="empty, or one care status if the current one no longer fits")
+    status_reason: str = ""
+
+
+class ChangeResponse(BaseModel):
+    patient_id: str
+    line: Optional[str] = None
+    cites: list[str] = []
+    cited_text: dict[str, str] = {}
+    proposed_status: Optional[str] = None
+    status_reason: str = ""
+    dropped: list[str] = []
+    model: str
+
+
+WATCH_PROMPT = f"""A new result has just reached the ED board for one patient being assessed for possible myocardial infarction.
+Write ONE sentence (at most 25 words) for the board: what changed, and what moved the model estimate if the items say so.
+Be specific: give the new value with its time and the estimate before → after when the items contain them,
+for example "Repeat troponin 185 → 342 ng/L at 3 h; model estimate 47% → 62%." Never mention item ids in any text field.
+Rules:
+1. Use only the numbered items. Copy numbers exactly; never state a percentage or value the items do not contain.
+2. Cite the ids of every item you used (e.g. "shah-demo.4").
+3. Do not diagnose, give doses or decide disposition. Do not invent a cause the items do not state.
+4. Then decide whether the current care status still fits. If it does not, set proposed_status to one of
+   {CARE_STATUSES} and give a short status_reason from the items. Otherwise leave proposed_status empty.
+   A clinician must approve any status, so only suggest one when the new result clearly changes the picture."""
+
+
+def watch(p: BoardPatient, client=None) -> ChangeResponse:
+    """Fast model first, Command A Plus if it fails."""
+    client = client or get_client()
+    try:
+        return _watch(p, client, AGENT_MODEL)
+    except Exception:
+        if AGENT_MODEL == MODEL:
+            raise
+        return _watch(p, client, MODEL)
+
+
+def _watch(p: BoardPatient, client, model: str) -> ChangeResponse:
+    items = dict(patient_items(p))
+    resp = client.chat(
+        model=model,
+        messages=[{"role": "system", "content": WATCH_PROMPT},
+                  {"role": "user", "content": "\n".join(f"[{i}] {t}" for i, t in items.items())}],
+        response_format={"type": "json_object", "json_schema": _inline_schema(_ChangeDraft)},
+        temperature=0,
+    )
+    d = _ChangeDraft.model_validate(json.loads(response_text(resp)))
+    out = ChangeResponse(patient_id=p.id, model=model)
+    allowed = _percents(" ".join(items.values()))
+    bad = [c for c in d.cites if c not in items]
+    extra = sorted(_percents(d.line) - allowed)
+    strip_ids = lambda t: re.sub(r"\s*\((?:items?|cites?)[^)]*\)", "", " ".join(t.split())).strip()
+    line = strip_ids(d.line)
+    if not d.cites or bad or extra or not line or len(line) > 300:
+        out.dropped.append(f"{line} ({'no citation' if not d.cites else f'unknown items {bad}' if bad else f'percentage not on the board {extra}' if extra else 'empty or too long'})")
+    else:
+        out.line, out.cites = line, list(dict.fromkeys(d.cites))
+        out.cited_text = {c: items[c] for c in out.cites}
+    status = d.proposed_status.strip()
+    if status and status in CARE_STATUSES and status != p.care_status:
+        reason = strip_ids(d.status_reason)[:240]
+        out.proposed_status, out.status_reason = status, ("" if _percents(reason) - allowed else reason)
+    elif status and status not in CARE_STATUSES:
+        out.dropped.append(f"proposed status {status!r} is not a care status")
+    return out

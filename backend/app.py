@@ -194,6 +194,12 @@ def board_ask(body: board.AskRequest):
     return _cohere(lambda: board.ask(body))
 
 
+@app.post("/board/watch", response_model=board.ChangeResponse, tags=["board"])
+def board_watch(body: board.BoardPatient):
+    """Runs when a new result reaches the board: a cited one-line explanation and, if needed, a status proposal."""
+    return _cohere(lambda: board.watch(body))
+
+
 @app.post("/voice/predict", response_model=CasePredictionResponse, tags=["voice"])
 def voice_prediction(body: CasePredictionRequest, request: Request) -> CasePredictionResponse:
     voice_origin(request, body.analysis_run_id)

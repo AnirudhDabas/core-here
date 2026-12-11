@@ -182,3 +182,26 @@ def test_proposals_are_checked():
     assert "must be one of" in board._propose(ps, "propose_status_change", {"patient_id": "shah-demo", "status": "Discharged home", "reason": ""}, set(), props)["error"]
     ok = board._propose(ps, "propose_status_change", {"patient_id": "shah-demo", "status": "Automatic", "reason": "Back to the board"}, set(), props)
     assert ok["proposed"] and not props == {}
+
+
+def test_watch_explains_change_and_checks_it():
+    shah = _patients()[0]
+    good = {"line": "Troponin rose from 185 to 342 ng/L; estimate 47% to 62%.", "cites": ["shah-demo.5", "shah-demo.4"],
+            "proposed_status": "Cardiology consult", "status_reason": "Rising troponin."}
+    out = board.watch(shah, client=FakeClient([_resp(json.dumps(good))]))
+    assert out.line.startswith("Troponin rose") and set(out.cited_text) == {"shah-demo.5", "shah-demo.4"}
+    assert out.proposed_status == "Cardiology consult"
+
+    bad = {"line": "Risk now 90%.", "cites": ["shah-demo.4"], "proposed_status": "Discharged", "status_reason": ""}
+    out = board.watch(shah, client=FakeClient([_resp(json.dumps(bad))]))
+    assert out.line is None and out.proposed_status is None and len(out.dropped) == 2
+
+    shah.care_status = "Cardiology consult"
+    same = {"line": "Troponin rose to 342 ng/L.", "cites": ["shah-demo.5"], "proposed_status": "Cardiology consult", "status_reason": ""}
+    assert board.watch(shah, client=FakeClient([_resp(json.dumps(same))])).proposed_status is None
+
+
+def test_watch_endpoint_needs_cohere(monkeypatch):
+    monkeypatch.setattr("backend.app.has_live_access", lambda: False)
+    r = TestClient(app).post("/board/watch", json=_patients()[0].model_dump())
+    assert r.status_code == 503
