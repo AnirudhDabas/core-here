@@ -114,9 +114,15 @@ def draft_review_items(facts: list[Fact], passages: list[Passage], client=None) 
     )
     drafts = _ItemList.model_validate(json.loads(response_text(resp))).items
     fact_ids, passage_ids = {f.id for f in facts}, {p.id for p in passages}
+    from backend.ccs_retrieval import is_stemi_reperfusion
+    st_findings = {f.status for f in facts if f.field == "ecg_st_elevation"}
+    out_of_scope = {p.id for p in passages if st_findings != {"present"} and is_stemi_reperfusion(p)}
     items, dropped = [], []
     for d in drafts:
         bad = [i for i in d.fact_ids if i not in fact_ids] + [i for i in d.passage_ids if i not in passage_ids]
+        if out_of_scope.intersection(d.passage_ids):
+            dropped.append(f"{d.heading}: chart does not establish the STEMI reperfusion population")
+            continue
         if bad or not d.fact_ids or not d.passage_ids:
             dropped.append(f"{d.heading}: " + (f"cites unknown ids {bad}" if bad else "cites no fact or no passage"))
             continue

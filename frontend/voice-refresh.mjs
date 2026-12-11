@@ -29,41 +29,49 @@ export function createVoiceRefresh({readCase, installDerived, assess, client = v
     run.abort.abort();
   }
 
-  async function refresh(snapshot) {
+  async function refresh(snapshot, {prediction: refreshPrediction = true} = {}) {
     if (!sameCase(snapshot)) return;
     active.get(snapshot.id)?.abort.abort();
     const identity = {case_id: snapshot.id, case_revision: snapshot.revision, analysis_run_id: id()};
-    const run = {snapshot, identity, abort: new AbortController(), predictionPending: true, assessmentPending: Boolean(assess)};
+    const run = {snapshot, identity, abort: new AbortController(), predictionPending: refreshPrediction,
+      assessmentPending: Boolean(assess)};
     active.set(snapshot.id, run);
     install(run, {
-      prediction: {status: 'refreshing', ...identity},
-      assessment: {status: assess ? 'refreshing' : 'stale', ...identity},
+      ...(refreshPrediction ? {prediction: {status: 'refreshing', ...identity}} : {}),
+      ...(assess ? {assessment: {status: 'refreshing', ...identity}} : {}),
     });
 
-    let prediction;
-    try {
-      prediction = await client.predict({
-        ...identity, facts: snapshot.facts, observations: snapshot.observations,
-        ...(snapshot.model_overrides ? {model_overrides: snapshot.model_overrides} : {}),
-      }, run.abort.signal);
-      if (!Object.keys(identity).every(key => prediction[key] === identity[key])) {
-        throw new Error('Prediction did not match the current analysis run.');
-      }
-    } catch (error) {
-      prediction = {...identity, status: 'error', error: error.message, retryable: true};
-    }
-    run.predictionPending = false;
-    install(run, {prediction});
-    if (run.assessmentPending && accepts(run)) {
+    const matches = result => Object.keys(identity).every(key => result[key] === identity[key]);
+    async function predictCurrent() {
+      if (!refreshPrediction) return;
+      let prediction;
       try {
-        const result = await assess({snapshot, prediction, identity, signal: run.abort.signal});
+        prediction = await client.predict({
+          ...identity, facts: snapshot.facts, observations: snapshot.observations,
+          ...(snapshot.reviewed_input ? {reviewed_input:snapshot.reviewed_input, edited_fact_ids:snapshot.edited_fact_ids} : {}),
+          ...(snapshot.model_overrides ? {model_overrides: snapshot.model_overrides} : {}),
+        }, run.abort.signal);
+        if (!matches(prediction)) throw new Error('Prediction did not match the current analysis run.');
+      } catch (error) {
+        prediction = {...identity, status: 'error', error: error.message, retryable: true};
+      }
+      run.predictionPending = false;
+      install(run, {prediction});
+    }
+    async function assessCurrent() {
+      if (!run.assessmentPending || !accepts(run)) return;
+      try {
+        const result = await assess({snapshot, identity, signal: run.abort.signal});
+        if (!matches(result)) throw new Error('Assessment did not match the current analysis run.');
         run.assessmentPending = false;
-        install(run, {assessment: {status: 'draft', ...identity, result}});
+        install(run, {assessment: {status: result.status === 'ready' ? 'draft' : 'awaiting_review', ...identity,
+          items: result.items, error: result.error, retryable: result.status !== 'ready', result}});
       } catch (error) {
         run.assessmentPending = false;
         install(run, {assessment: {status: 'error', ...identity, error: error.message, retryable: true}});
       }
     }
+    await Promise.all([predictCurrent(), assessCurrent()]);
     if (active.get(snapshot.id) === run) active.delete(snapshot.id);
   }
 

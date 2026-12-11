@@ -59,6 +59,8 @@ class Contribution(BaseModel):
 
 
 class ModelInfo(BaseModel):
+    kind: Literal["approved", "mock"] = "approved"
+    version: Optional[str] = None
     name: str
     target: str
     window_hours: float
@@ -251,6 +253,8 @@ class BriefResponse(BaseModel):
 
 
 class Health(BaseModel):
+    model_selection: Literal["approved", "mock", "unavailable"] = "approved"
+    model_version: Optional[str] = None
     status: Literal["ok"] = "ok"
     model_status: Literal["ready", "pending"]
     model_source: Optional[str] = None

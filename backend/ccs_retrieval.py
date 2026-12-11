@@ -274,6 +274,11 @@ def build_query(question, model_input=None, facts=None, probability=None):
 
 # --------------------------------------------------------------------------- retrieval
 
+def is_stemi_reperfusion(passage):
+    return (passage.url.split("#")[0] == SOURCES["stemi"][1]
+            and any(term in passage.text.casefold() for term in ("reperfusion", "fibrinolysis", "primary pci")))
+
+
 def retrieve(query, top_n=5, *, model_input=None, facts=None, floor=None):
     """Passages for the query, best first. May return fewer than top_n, or none.
 

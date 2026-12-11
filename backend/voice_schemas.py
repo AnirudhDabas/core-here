@@ -4,6 +4,7 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, TypeAdapter
 
+from backend.assessment_domains import AssessmentImpact
 from extraction.extract import Fact
 from backend.schemas import ClinicalInput, Passage, PredictResponse
 
@@ -101,10 +102,22 @@ class FactOperation(VoiceSchema):
     taken_at: float | None = None
 
 
+class RetractionOperation(VoiceSchema):
+    kind: Literal["retract_observation"]
+    fact_id: Identifier
+    before: Fact
+    source_quote: Transcript
+    reason: ShortText
+
+
+Operation = Annotated[FactOperation | RetractionOperation, Field(discriminator="kind")]
+
+
 class Proposal(Turn):
     proposal_id: Identifier
     status: Literal["review", "no_change", "clarify"]
-    operations: list[FactOperation]
+    operations: list[Operation]
+    assessment_impact: AssessmentImpact | None = None
     unresolved_fields: list[ShortText]
     source_kind: Literal["clinician_dictation", "clinician_typed"]
     source_text: Transcript
@@ -129,12 +142,16 @@ class AnswerDraft(VoiceSchema):
     items: list[AnswerItem] = Field(min_length=1, max_length=6)
 
 
+class AnswerPassage(Passage):
+    relevance: float | None = None  # Curated context has no numerical rank score.
+
+
 class AnswerResponse(Turn):
     items: list[AnswerItem]
-    passages: list[Passage]
+    passages: list[AnswerPassage]
     facts: list[Fact]
     model: str
-    retrieval_mode: Literal["ccs_guidelines"]
+    retrieval_mode: Literal["ccs_guidelines", "ccs_with_acc_kidney_context"]
     rerank_model: str
     status: Literal["draft_for_clinician_review"] = "draft_for_clinician_review"
     retrieval_ms: int
@@ -158,6 +175,8 @@ class CasePredictionRequest(VoiceSchema):
     analysis_run_id: Identifier
     facts: list[Fact] = Field(max_length=200)
     observations: list[ConfirmedTroponin] = Field(max_length=80)
+    reviewed_input: ClinicalInput | None = None
+    edited_fact_ids: list[Identifier] = Field(default_factory=list, max_length=400)
     model_overrides: ClinicalInput | None = None
 
 

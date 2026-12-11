@@ -14,7 +14,12 @@ async function api(path, body) {
     try { const j = await r.json(); detail = typeof j.detail === 'string' ? j.detail : j.detail?.message || JSON.stringify(j.detail); } catch {}
     throw new Error(detail || 'HTTP ' + r.status);
   }
-  return r.json();
+  const result = await r.json();
+  if (path === '/predict' && result.model && window.modelHealth?.model_version !== result.model.version) {
+    location.reload();
+    throw new Error('The active model changed. Reloading the workspace.');
+  }
+  return result;
 }
 
 /* The 14 comorbidity categories the model was trained on (backend/schemas.py, comorbidities.csv). */

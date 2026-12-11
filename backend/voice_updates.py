@@ -6,9 +6,10 @@ from collections import Counter
 from time import perf_counter
 from uuid import uuid4
 
-from backend.voice_intent import may_propose
+from backend.assessment_domains import impact_for
+from backend.voice_intent import may_propose, requests_retraction
 from backend.voice_provider import elapsed, voice_error
-from backend.voice_schemas import FactOperation, Proposal, ProposalRequest
+from backend.voice_schemas import FactOperation, Operation, Proposal, ProposalRequest, RetractionOperation
 from extraction.config import response_text
 from extraction.extract import DraftList, Fact, drafts_to_result, extraction_request
 from extraction.update import merge
@@ -31,6 +32,24 @@ _RESULT = re.compile(r"\b(?:available|reported|resulted|came back|returned)\b.{0
 _RESULT_AT = re.compile(r"\b(?:troponin|result)\b[^.?!]{0,75}\b(?:result at|reported at)\s+" + _HOUR, re.I)
 _SELECTED_VALUE = re.compile(r"(?:please\s+)?(?:change|correct|replace|update|make)\s+"
                              r"(?:that|it|this)(?:\s+one)?\s+to\s+(\d+(?:\.\d+)?)\s*\.?$", re.I)
+_RETRACTION_VALUE = re.compile(r"(?<![\d.-])(\d+(?:\.\d+)?)\s*(?=ng\s*/\s*l\b|nanograms?\b)", re.I)
+_WRONG_SOURCE = re.compile(r"\b(?:wrong|another|a different)\s+(?:encounter|visit|patient)\b|"
+                            r"\b(?:entered|recorded|filed)\s+in\s+error\b", re.I)
+_RETRACTION_REASON = re.compile(r"\bbecause\s+(.+?)[.?!]*$", re.I | re.S)
+_LAB_VALUE = r"(?P<value>\d+(?:\.\d+)?)\s*(?:ng\s*/\s*l|nanograms?\s+per\s+lit(?:er|re)s?)"
+_LAB_COLLECTED = r"(?:collected|drawn|taken)\s+at\s+" + _HOUR
+_LAB_REPORTED = r"(?:reported|available|resulted)\s+at\s+" + _HOUR
+_DATED_TROPONIN = re.compile(
+    r"(?:please\s+)?(?:(?:record|add)\s+)?(?:repeat\s+)?troponin(?:\s+i)?\s+" +
+    _LAB_VALUE + r"\s+" + _LAB_COLLECTED + r"\s+and\s+" + _LAB_REPORTED + r"\s*\.?",
+    re.I,
+)
+_CORRECTED_DICTATION = re.compile(
+    r"(?:repeat\s+)?troponin(?:\s+i)?\s+" + _LAB_COLLECTED +
+    r"\s+was\s+\d+(?:\.\d+)?\s*,\s*sorry\s*,\s*" + _LAB_VALUE +
+    r"\s*,?\s*" + _LAB_REPORTED + r"\s*\.?",
+    re.I,
+)
 
 
 def _hour(match: re.Match | None) -> float | None:
@@ -173,22 +192,25 @@ def build_proposal(body: ProposalRequest, drafts: DraftList, started: float) -> 
     return _proposal(body, operations, unresolved, started)
 
 
-def _proposal(body: ProposalRequest, operations: list[FactOperation], unresolved: list[str], started: float) -> Proposal:
+def _proposal(body: ProposalRequest, operations: list[Operation], unresolved: list[str], started: float) -> Proposal:
     if unresolved:
         status, message = "clarify", unresolved[0]
     elif operations:
         status, message = "review", "Review the proposed changes before applying them."
     else:
         status, message = "no_change", "This information is already recorded or does not change a confirmed finding."
+    impact = impact_for([(op.fact_id, op.before.field if isinstance(op, RetractionOperation) else op.after.field)
+                         for op in operations]) if operations and not unresolved else None
     return Proposal(
         **body.model_dump(include={"case_id", "base_revision", "transcript_version", "turn_id", "request_id", "source_kind"}),
         proposal_id="p_" + uuid4().hex, status=status, operations=operations if not unresolved else [],
+        assessment_impact=impact,
         unresolved_fields=list(dict.fromkeys(unresolved)), source_text=body.transcript,
         message=message, elapsed_ms=elapsed(started),
     )
 
 
-async def extract_proposal(body: ProposalRequest, client, started: float) -> Proposal:
+def _validate_request(body: ProposalRequest) -> None:
     if not may_propose(body.transcript):
         raise voice_error(422, "read_only_intent", "Submit one explicit clinical observation or correction.",
                           body.request_id)
@@ -196,6 +218,67 @@ async def extract_proposal(body: ProposalRequest, client, started: float) -> Pro
     if len(fact_ids) != len(body.facts) or body.selected_observation_id not in (fact_ids | {None}):
         raise voice_error(422, "invalid_snapshot", "The confirmed snapshot has invalid fact identifiers.",
                           body.request_id)
+
+
+def retraction_proposal(body: ProposalRequest, started: float) -> Proposal | None:
+    if not requests_retraction(body.transcript):
+        return None
+    _validate_request(body)
+    text = body.transcript.strip()
+    if _UNKNOWN.search(text):
+        return _proposal(body, [], ["Confirm which result is in error before withdrawing it."], started)
+    because = _RETRACTION_REASON.search(text)
+    wrong = _WRONG_SOURCE.search(text)
+    target_text = text[:because.start()] if because else text
+    reason = " ".join(because.group(1).split()) if because else wrong.group(0) if wrong else None
+    if not reason or len(reason) > 600:
+        return _proposal(body, [], ["State why the observation should be withdrawn."], started)
+    values = {float(value) for value in _RETRACTION_VALUE.findall(target_text)}
+    hours = {_hour(match) for match in _AT.finditer(target_text)}
+    if not hours and (named_hour := _event_time(target_text)) is not None:
+        hours.add(named_hour)
+    if len(values) > 1 or len(hours) > 1 or (
+        not body.selected_observation_id and (not (values or hours) or not re.search(r"\btroponin\b", target_text, re.I))
+    ):
+        return _proposal(body, [], ["Identify one troponin observation by value and unit, time, or selection."], started)
+    candidates = [fact for fact in body.facts if fact.field == "troponin" and fact.status == "present"
+                  and _UNIT.fullmatch(fact.unit) and _NUMBER.fullmatch(fact.value)
+                  and (not body.selected_observation_id or fact.id == body.selected_observation_id)
+                  and (not values or float(fact.value) in values)
+                  and (not hours or _event_time(fact.observed_time or "") in hours)]
+    if len(candidates) != 1:
+        return _proposal(body, [], ["The statement does not identify one matching confirmed result. Check its value and time."],
+                         started)
+    old = candidates[0]
+    operation = RetractionOperation(kind="retract_observation", fact_id=old.id, before=old,
+                                    source_quote=body.transcript, reason=reason)
+    return _proposal(body, [operation], [], started)
+
+
+def dated_troponin_proposal(body: ProposalRequest, started: float) -> Proposal | None:
+    """Handle complete single-result statements before general note extraction."""
+    text = body.transcript.strip()
+    match = _DATED_TROPONIN.fullmatch(text) or _CORRECTED_DICTATION.fullmatch(text)
+    if not match:
+        return None
+    _validate_request(body)
+    value = match["value"]
+    hour = _hour(_TAKEN.search(text))
+    # A correction to this utterance alone does not authorize replacing a chart result.
+    if _CORRECTED_DICTATION.fullmatch(text) and any(
+        fact.field == "troponin" and _event_time(fact.observed_time or "") == hour and
+        (not _NUMBER.fullmatch(fact.value) or float(fact.value) != float(value)) for fact in body.facts
+    ):
+        return _proposal(body, [], ["A different result is recorded at that time. State whether to correct the chart."],
+                         started)
+    draft = Fact(id="draft", field="troponin", value=value, unit="ng/L",
+                 observed_time=f"{hour:g} hours", status="present", source_text=body.transcript)
+    operation, problem = _troponin_operation(draft, body.facts, body.transcript, body.selected_observation_id)
+    return _proposal(body, [operation] if operation else [], [problem] if problem else [], started)
+
+
+async def extract_proposal(body: ProposalRequest, client, started: float) -> Proposal:
+    _validate_request(body)
     selected = next((f for f in body.facts if f.id == body.selected_observation_id and f.field == "troponin"), None)
     match = _SELECTED_VALUE.fullmatch(body.transcript.strip())
     if selected and match and _UNIT.fullmatch(selected.unit) and _NUMBER.fullmatch(selected.value):

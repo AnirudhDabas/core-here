@@ -1,114 +1,88 @@
-# Heart Attack Challenge: Early MI Warning Copilot
+# Dil
 
-An exploratory hackathon project for identifying possible acute myocardial infarction (MI) early in a hospital encounter and helping clinicians understand what the model noticed. The product concept is a clinician-facing AI copilot with clear, patient-friendly explanations—not an automated diagnosis.
+A physician workspace for the Canada–India AI Hackathon's synthetic Mr. Shah case. Risk opens with the MI estimate, its leading model contributions, timed troponin measurements, ECG findings and renal history. Tap a finding to inspect its source. Tap the clinical question to ask the copilot about the confirmed chart.
 
-## The challenge
+The opening brief reads the same revisioned facts and active six-hour observations used by Evidence and the copilot. The score and signed contributions come from the selected scoring service. Confirming a correction updates the chart, clinical question, estimate and assessment. The STEMI passage check pairs a retrieved CCS excerpt with the current ECG finding.
 
-Heart attacks can be missed when patients arrive for other concerns or do not have a typical presentation. The challenge is to use patient information from the first six hours after hospital presentation to identify encounters with acute MI and support timely investigation and treatment.
+[Desktop and mobile screenshots](docs/ui-review/opening-brief/) · [90-second demo](docs/DEMO.md) · [Approved model handoff](docs/MODEL_HANDOFF.md)
 
-The challenge dataset is synthetic. Its outcome label represents MI and is not defined by one test result; symptoms, history, ECG findings, and laboratory results all provide context.
+**Production and demo use the approved model.** When its export is missing, the app displays “Prediction unavailable.” Development can explicitly select the team's mock artifact. Its percentage is labeled “Illustrative prediction.”
 
-## Our idea
+## Patient and nurse workspaces
 
-Build a live copilot for clinicians assessing possible heart attacks. It brings together the chart and a prediction model to make the assessment easier to review:
+Open a case and use the workspace menu in its top bar. **Patient view** explains confirmed heart tests in everyday language and lets patients prepare questions. **Nurse view** shows charted vitals, result timing, ECG sources and a copyable SBAR handoff. Both follow the same encounter in separate tabs. [Design research and walkthrough](docs/CARE_VIEWS.md)
 
-- Extract and validate relevant information from a clinical note and structured chart data.
-- Show an estimated risk alongside the patient-specific findings that contributed to it and information that is missing.
-- Let a clinician ask questions or add new information, then update only the affected parts of the assessment.
-- Surface cautious, evidence-backed suggestions for what to check next, with references to applicable Canadian guidance.
-- Generate a plain-language explanation that a clinician can review with the patient.
+## Open the physician copilot preview
 
-The intended “wow” moment is a clinician challenging the assessment with new information—such as an older ECG showing that a finding is not new—and seeing the copilot revise its reasoning while preserving the other evidence.
+On Windows, after installing the environment below, run `./start-preview.ps1` from PowerShell and open http://127.0.0.1:8128. This starts the team's illustrative model in development mode. Open Mr. Shah’s chart, review the extracted inputs, confirm them and return to Risk for the model percentage and signed contributions.
 
-## Analysis so far
+The rail on desktop becomes a bottom dock on mobile. Open the motion-responsive ribbon or press Ctrl+K (⌘K on Mac) to speak or type. The microphone starts only after pressing Start recording. Under Evidence, tap a plotted measurement or use the selector to see its exact source. On supported touch devices, Demo tools includes an opt-in tilt response. Reduced-motion preferences freeze the ribbon and disable transitions.
 
-Initial model comparisons on the 3,000-encounter validation set (159 MI outcomes) found:
+## Review a change in evidence
 
-| Model | AUROC (95% bootstrap interval) | Brier score |
-|---|---:|---:|
-| Logistic regression | 0.8436 (0.8123–0.8736) | 0.0395 |
-| Histogram gradient boosting | 0.8532 (0.8215–0.8837) | 0.0394 |
+Chart places conflicting values, missing inputs and excluded extractions first, with the editable value and source together. After scoring, it also flags the active model’s strongest contributions. Evidence opens on the six-hour record. Move **Evidence available by** to arrival or a later point to see the measurements reported by then. A collected sample can still be pending.
 
-The AUROC intervals overlap, so these results do not establish that one model is better. They are an initial benchmark, not evidence of clinical readiness.
+Apply a reviewed update to see the previous and current revisions side by side. History preserves the confirmed series, score and revised interpretation, including the source of a withdrawn result. Estimates appear only when the selected model returns one. Prior sessions without saved comparison snapshots start their comparison history at the next observed confirmed state.
 
-The exploratory analysis also highlights several design considerations:
+- [Verified comparison and time-window screenshots](docs/ui-review/decision-review/)
+- [Clinician exercise and outcome rubric](evaluation/CLINICIAN_EXERCISE.md)
 
-- Missing tests are not normal results. Whether troponin or an ECG was measured can itself carry information and should be represented explicitly.
-- Troponin trends can be informative, but may be unavailable; elevated values can also have causes other than MI.
-- Symptoms and history add context. Atypical presentations make it especially important not to rely on chest discomfort alone.
-- Testing patterns vary between hospitals. Performance and calibration need to be evaluated across sites and relevant patient groups.
-- Model explanations and suggested next steps should make uncertainty visible and remain under clinician review.
+## Select a model
 
-## How the concept fits together
+Set the following values in the server environment or the local ignored `.env`, then restart the server and reload the browser. The local development and clinical case stores are separate to keep recorded estimates and handovers in their original context.
 
-1. **Gather information:** use permitted chart fields such as demographics, history, symptoms, vitals, labs, and ECG findings.
-2. **Validate and structure:** convert available information into a consistent schema, preserve missingness, and check units and timing.
-3. **Estimate risk:** score the encounter with a model trained on the challenge data, using only information available at the prediction time.
-4. **Explain and review:** show the estimate, supporting evidence, uncertainty, and missing information for clinician review.
-5. **Update carefully:** when new information arrives, revise the relevant assessment and provide a patient-friendly explanation for clinician review.
+| Runtime | SIX_HOURS_MODE | MODEL_SELECTION | Artifact |
+|---|---|---|---|
+| Production or judging demo | `production` or `demo` | `approved` | Set `MODEL_PATH` to the trusted HDN export or install it under the existing default model path. |
+| Development with the approved export | `development` | `approved` | Same approved model path. |
+| Illustrative development | `development` | `mock` | Bundled `models/development/team_mock.json`. |
 
-The note extraction, conversational interface, guideline retrieval, and dynamic update experience are the product direction. This repository currently contains exploratory analysis and supporting documentation; it does not yet contain a deployable clinical app or a validated clinical decision-support system.
+An unset selection defaults to approved. Selecting mock outside development or using an unknown configuration leaves prediction unavailable. Approved selection never searches the bundled development path. The exported HDN model and held-out evaluation results have not been supplied.
 
-## Repository contents
+### Mock contract
 
-- [`heart_attack_eda_v2.ipynb`](heart_attack_eda_v2.ipynb) — schema-specific exploratory analysis and model comparisons.
-- [`heart_attack_eda.ipynb`](heart_attack_eda.ipynb) — earlier exploratory notebook.
-- [`docs/data_dictionary.md`](docs/data_dictionary.md) — challenge dataset tables, fields, and usage notes.
-- [`docs/six-hour_model/v2/v2.md`](docs/six-hour_model/v2/v2.md) — rendered analysis results and model evaluation.
-- [`heart-attack-challenge.pdf`](heart-attack-challenge.pdf) — challenge brief.
+The bundled JSON is copied from team main `7c6d924`, file `models/mi_model.json`. Source SHA-256 is `0d7e36b2845f7350eb94617e21a7fd0893854f62bc6d04bcef63f945ab4d1ad9`. Its ordered list of 20 features matches the six-hour v6 report and the API's feature mapping. Age is in years, respiratory rate in breaths/minute and serial troponin in ng/L and collection order. The scorer derives peak log10 troponin and absolute first-to-last log change, applies the artifact medians to unknowns, standardizes each feature, and applies the logistic function to the intercept plus signed coefficient contributions. An unmeasured troponin and a missing age have different encodings.
 
-## Exploring the analysis
+Both configurations return the same prediction response shape with model kind, file source, version, probability, features, imputed fields and signed contributions. The mock uses rounded coefficients. The API omits its simulated interval, reference prevalence and training metrics. Workflow evaluation excludes the mock from official scoring. The UI sums related troponin contributions and ranks all drivers by absolute signed contribution.
 
-The notebooks expect the authorized Health Data Nexus dataset to be mounted in the approved research environment. The v2 notebook looks for the data under `/gcs`, `~/gcs`, or `gcs`; alternatively, set `HDN_ROOT` to the mounted data root before opening the notebook. The data root should contain the train and validation partitions, including `train/encounters.csv` and `validation/encounters.csv`.
+## Run on Windows
 
-No challenge dataset is included in this repository. Access it through [Health Data Nexus](https://healthdatanexus.ai/content/gemmi/1.0.0/) and follow the event's data-access terms.
+Use Python 3.12 or 3.13. Run from the repository root in PowerShell.
 
-## Running the backend
-
-Needs Python 3.10 or newer (the commands below use [uv](https://docs.astral.sh/uv/) to get 3.12).
-
-```bash
-uv venv --python 3.12 .venv
-uv pip install --python .venv/bin/python -r requirements.txt
-.venv/bin/uvicorn backend.app:app --reload --port 8000
+```powershell
+py -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+./start-preview.ps1
 ```
 
-- **Cohere key:** put `COHERE_API_KEY=...` in `.env` at the repo root (git-ignored). Check it with `.venv/bin/python -m extraction.smoke_test`.
-- **Model:** copy the exported `mi_model.joblib` (or `mi_model.json`) into `models/`, or set `MODEL_PATH` in `.env`. Until it is there, `/predict` answers with `"model_status": "pending"` and no probability. `backend/tests/fixtures/mi_model_rounded.json` holds rounded weights for tests only.
-- **CCS guideline retrieval:** In MI assessment, confirm the chart and choose **Find passages**. The backend formats a query from confirmed findings and the MI-at-presentation probability calculated for those model inputs. Missing estimates are labeled unavailable. The local collection in `backend/ccs_passages.json` contains selected passages from the four approved CCS resources. Cohere Embed v4 encodes documents once per worker and each query on demand. Cosine similarity selects candidates, then Cohere Rerank orders them. The response includes exact excerpts, stable IDs and source links. Requires the Cohere key.
-- **Endpoints:** `GET /health`, `POST /predict`, `POST /extract`, `POST /update`, `POST /evidence/search` (Cohere Embed and Rerank over the closed CCS collection), `POST /review/draft` (Cohere drafts review items that cite facts and passages). Request and response schemas are at `http://localhost:8000/docs`.
-- **Uncertainty interval:** `/predict` returns `interval` only when the model file has a `bootstrap` section (refit coefficients exported by the notebook). Without it, `interval` is null.
-- **Tests:** `.venv/bin/python -m pytest -k "not live"` runs the offline backend checks.
+Open http://127.0.0.1:8128 for the illustrative prototype. For the approved-model configuration, run `./start-preview.ps1 -Approved` and open http://127.0.0.1:8130. Set `CO_API_KEY` in the server environment or use the ignored local `.env` described by `.env.example` for live Cohere services. An existing private credential file can be selected for Cohere using `CLINICAL_ENV_FILE`. Set `MODEL_PATH` to the trusted, approved export in the existing model schema when available. The web client has no build step. Node is needed for the evaluator and frontend regression suite.
 
-Open the physician workspace at `http://localhost:8000/` after the backend starts. The workspace uses the API on the same origin.
+## Use the clinical workflow
 
-- When the approved model artifact is loaded, the estimate and **Why this estimate** use the local model. Otherwise the workspace shows **Prediction unavailable**.
-- **Pull chart & extract facts** on **Chart & sources** reads the supplied note through Cohere. Review the proposed inputs, then choose **Confirm chart & score** to confirm this case for voice questions and updates.
+1. Open Review chart. The initial admission note has a recorded, quote-checked Cohere extraction. Inspect the fields and confirm them to score the case and start the assessment. The chart can also be reread live.
+2. Select Evidence for the actual timed series. Tap a value for its source. The full timeline includes result entry and historical assessments.
+3. Open Copilot, press Start recording and stop when finished. Typed input uses the same intent, evidence and proposal services. Inspect a proposal and press Apply to change the case. History shows the reason and revised assessment.
+4. Open Review for the evidence-linked assessment. Find passages retrieves CCS evidence. Draft review questions links next-step considerations to patient facts and guideline text.
+5. Open Demo tools for recorded service steps from a frozen synthetic scenario suite. The full encounter workspace, settings and roster tools are also available there.
 
-### Chart history and the context layer
+## Release materials
 
-Past chart records reach the app as FHIR resources through an MCP server, and are joined with today's note facts and the model's inputs into one package a Cohere model can read.
+- [Source baseline and architecture](SOURCE_BASELINE.md)
+- [90-second judging script](docs/DEMO.md)
+- [Screenshots, refinement passes and test results](docs/ui-review/README.md)
+- [Evaluation harness and replay commands](evaluation/README.md)
+- [Historical live workflow comparison](docs/voice-evaluation-results.md)
+- [Original project overview](docs/TEAM_README.md)
 
-- **Chart server:** `chart/server.py` is a read-only MCP server with two tools, FHIR `read` and `search`. It serves `chart/data/shah_demo_bundle.json`, a record invented for the demo (patient id `shah-demo`). The backend starts it over stdio for each lookup. `CHART_SOURCE=local` in `.env` reads the same store in-process; the backend also does that by itself, with a warning, if the MCP call fails.
-- **`GET /chart/history?patient_id=shah-demo`:** past conditions, the prior ECG report and earlier lab results, each with its date and FHIR source.
-- **`POST /context`:** body is `model_input` (the `/predict` body), optional `facts` (from `/extract` or `/update`) and optional `patient_id`. Returns id-tagged entries in six layers (today's note, model, gaps, chart history, then-and-now, cross-check) and `prompt_text`, the same entries as one text block. No Cohere call.
-- **`POST /context/brief`:** same body. Cohere drafts a handover brief from `prompt_text`; code drops any sentence that cites an id not in the context or states a percentage the context does not contain.
-- **History never changes the estimate.** The cross-check reports where the chart problem list and today's input differ, for a clinician to confirm.
+## Verify
 
-### Physician voice modules
+```powershell
+.\.venv\Scripts\python.exe -m pytest -q
+node --test frontend/tests/*.test.mjs
+.\.venv\Scripts\python.exe -m evaluation run --label offline
+```
 
-Open a patient and choose **Physician voice** in the pinned toolbar or beside **Continue encounter**. **Visit Scribe** also opens the same panel. Choose **Record with microphone** and then **Stop**, or type into the same transcript field. Escape and **Discard** end the turn. The FHIR/MCP chart stays read-only. Voice proposals change the current case only after **Apply update**.
+For a live mock-mode browser regression, start the configured development server, set `APP_URL` to its URL, `VERIFY_MOCK=1` and `VOICE_LIVE_WAV` to an absolute path to a synthetic navigation utterance. Run `python docs/ui-review/clinical_flow.py` with Python Playwright installed. This requests a fresh Shah extraction, confirms the chart, checks the illustrative probability and explanation, and exercises the voice and revision workflow in a disposable browser. Its screenshots are written under the ignored `.evaluation/mock-ui/` directory.
 
-- Serve the app from localhost in Edge or Chrome for microphone permission. The recorder uses the browser's audio APIs and sends mono 16 kHz PCM WAV, with no FFmpeg dependency.
-- Use the existing root `.env` key convention. `COHERE_TRANSCRIBE_MODEL` defaults to `cohere-transcribe-03-2026`. `COHERE_VOICE_ROUTER_MODEL` can select `north-internal-experimental` for evaluation. `COHERE_VOICE_ROUTER_FALLBACK_MODEL` defaults to the existing Command A+ model. Without an explicit router selection, voice uses the fallback model. `VOICE_MAX_SECONDS` optionally lowers the 45-second recording limit. The troponin and kidney-disease demo question uses excerpts from the linked 2022 ACC pathway when `EXA_API_KEY` is absent. Cohere reranks the excerpts and drafts the cited answer. Questions outside those excerpts need broader source search.
-- The independent endpoints are `/voice/transcribe`, `/voice/interpret`, `/voice/propose`, `/voice/answer` and `/voice/predict`. The prediction endpoint accepts confirmed observations and their collection/availability times. It returns a null probability if the approved model is absent. The panel and controller are in `frontend/voice-*.mjs`.
-- Offline checks from the repo root are `.\.venv\Scripts\python.exe -m pytest -q -k "not live"` and `node --test frontend/tests/*.test.mjs`. These substitute external calls and microphone events. The ASR transport test exercises the installed Cohere SDK's multipart request against a fake server.
-- To compare live routers, configure the key, set `$env:VOICE_RUN_LIVE = "1"` and run `.\.venv\Scripts\python.exe -m pytest -q -s backend/tests/test_voice_live.py`. For the ASR check, set `VOICE_LIVE_WAV` to a WAV of an authorized fictional utterance and optionally `VOICE_LIVE_EXPECT` to pipe-separated critical terms. Review the transcript and critical facts on the actual demo microphone after the panel is mounted.
+The offline evaluator reports unavailable provider-dependent stages. Use its explicit live option to measure a configured provider. Synthetic audio, raw run receipts, credentials and HDN records are excluded from the release.
 
-For the demo, open Mr. Shah and use **Chart & sources → Pull chart & extract facts → Confirm** before asking a case question or proposing an update. Say **Show me his troponin trend**, then **Could his kidney disease explain the elevated troponin?** Open the supporting excerpt. Say **We retrieved an ECG from twelve months ago. The same T-wave inversions and Q waves were already present**, review the comparison, and apply it once. The two original troponins stay in the chart and the handover refreshes separately. The estimate stays unavailable until an approved model artifact is loaded.
-
-## Responsible use
-
-This project is for hackathon research and demonstration only. It is not intended to diagnose, rule out, or treat a heart attack, and must not be used to make real patient-care decisions. Any future clinical use would require appropriate clinical validation, safety review, and oversight.
-
-The dataset is synthetic and subject to the Health Data Nexus hackathon terms. Do not attempt to identify individuals, link the data with other datasets, or share or retain the dataset outside the permitted terms.

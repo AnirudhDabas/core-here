@@ -90,6 +90,18 @@ def test_no_ecg_facts_means_no_ecg():
     assert x.ecg is None and x.troponin_ng_l == []
 
 
+def test_fresh_organizer_extraction_reads_both_labeled_rows(monkeypatch):
+    from extraction.extract import extract
+    monkeypatch.setattr("extraction.extract.call_llm", lambda note, client: [])
+    note = (Path(__file__).resolve().parents[2] / "frontend/notes/shah.txt").read_text(encoding="utf-8")
+    facts = extract(note).facts
+    assert any(f.field == "home_medication" and f.value == "Acetylsalicylic acid 81 mg PO daily" for f in facts)
+    assert any(f.field == "chest_pain" and f.status == "absent" for f in facts)
+    assert [(fact.value, fact.unit) for fact in facts if fact.field == "troponin"] == [("185", "ng/L"), ("342", "ng/L")]
+    assert all(fact.source_text in note for fact in facts)
+    assert not extract(note.replace("185 ng/L", "pending")).facts
+
+
 def test_troponin_without_times_keeps_note_order():
     x, notes = facts_to_input([_fact(1, "troponin", "185", "ng/L"), _fact(2, "troponin", "342", "ng/L", "3 hours")])
     assert x.troponin_ng_l == [185, 342] and any("note order" in n for n in notes)
@@ -225,3 +237,15 @@ def test_review_schema_keeps_all_required_fields():
     from extraction.extract import _inline_schema
     item = _inline_schema(evidence._ItemList)["properties"]["items"]["items"]
     assert set(item["required"]) == set(item["properties"])
+
+
+def test_placeholder_is_unavailable_on_clinical_routes(monkeypatch, tmp_path):
+    import json
+    path = tmp_path / "mi_model.json"
+    artifact = model.load_artifact(FIXTURE)
+    artifact["_note"] = "PLACEHOLDER, with simulated bootstrap"
+    path.write_text(json.dumps(artifact), encoding="utf-8")
+    monkeypatch.setenv("MODEL_PATH", str(path))
+    client = TestClient(app)
+    assert client.get("/health").json()["model_status"] == "pending"
+    assert client.post("/predict", json=SHAH).json()["probability"] is None

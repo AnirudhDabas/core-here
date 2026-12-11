@@ -7,6 +7,8 @@ The UI is served at http://localhost:8000/ and the interactive API docs at http:
 
 from __future__ import annotations
 
+from pickle import UnpicklingError
+
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
@@ -19,6 +21,7 @@ from backend import board, chart, context, evidence, model, tables, web_search
 from backend import ccs_retrieval
 from backend.translate import router as translation_router
 from backend.mapping import facts_to_input
+from backend.assessment import router as assessment_router
 from backend.voice import _origin as voice_origin, router as voice_router
 from backend.voice_prediction import predict_snapshot
 from backend.voice_schemas import CasePredictionRequest, CasePredictionResponse
@@ -26,7 +29,7 @@ from backend.schemas import (BriefResponse, CaseContext, ChartHistory, ClinicalI
                              EvidenceResponse, ExtractRequest, ExtractResponse, Health, PredictResponse, ReviewRequest,
                              ReviewResponse, UpdateRequest, UpdateResponse)
 
-app = FastAPI(title="bettER API", version="0.1.0")
+app = FastAPI(title="Dil API", version="0.1.0")
 app.include_router(translation_router)
 # The frontend is a static file (file:// or any local port), so allow any origin. No cookies are used.
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
@@ -34,14 +37,18 @@ app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], all
 
 def current_model():
     """(artifact, source name), reloaded when the file changes so a new joblib needs no restart."""
-    path = model.model_path()
-    if path is None:
+    selection = model.selected_model()
+    if selection == "unavailable":
         return None, None
-    stamp = (str(path), path.stat().st_mtime)
-    if getattr(app.state, "model_stamp", None) != stamp:
-        app.state.artifact = model.load_artifact(path)
-        app.state.model_stamp = stamp
-    return app.state.artifact, path.name
+    path = model.MOCK_PATH if selection == "mock" else model.model_path()
+    if path is None or not path.is_file():
+        return None, None
+    try:
+        stat = path.stat()
+        artifact = model.load_selected(path, selection, stat.st_mtime_ns, stat.st_size)
+    except (OSError, ValueError, ImportError, EOFError, TypeError, KeyError, UnpicklingError):
+        return None, None
+    return artifact, path.name if artifact else None
 
 
 def _cohere(call):
@@ -108,6 +115,7 @@ def _from_records(x: ClinicalInput, mapper_notes: list[str], encounter_id, patie
 def health():
     artifact, source = current_model()
     return Health(model_status="ready" if artifact else "pending", model_source=source,
+                  model_selection=model.selected_model(), model_version=artifact.get("_version") if artifact else None,
                   cohere_configured=has_live_access(), exa_configured=evidence.exa_configured(),
                   chart_source=chart.chart_source())
 
@@ -138,7 +146,11 @@ def update_facts(body: UpdateRequest):
 def evidence_search(body: EvidenceRequest):
     """Excerpts from the closed CCS collection. Passages that cannot apply to these findings are removed in code,
     and anything below the relevance floor is not returned, so the list can be empty."""
-    probability = predict(body.model_input).probability if body.model_input is not None else None
+    probability = None
+    if body.model_input is not None:
+        score = predict(body.model_input)
+        if score.model and score.model.kind == "approved":
+            probability = score.probability
     query = ccs_retrieval.build_query(body.question, body.model_input, body.facts, probability)
     return _cohere(lambda: ccs_retrieval.retrieve(query, body.top_n, model_input=body.model_input, facts=body.facts))
 
@@ -229,4 +241,5 @@ def voice_prediction(body: CasePredictionRequest, request: Request) -> CasePredi
 
 # Last, so the API routes above win. Serves frontend/index.html at "/".
 app.include_router(voice_router)
+app.include_router(assessment_router)
 app.mount("/", StaticFiles(directory=REPO_ROOT / "frontend", html=True), name="frontend")

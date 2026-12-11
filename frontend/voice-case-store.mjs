@@ -1,3 +1,5 @@
+import {invalidateAssessment} from './assessment-state.mjs';
+
 const FACT_FIELDS = ['id', 'field', 'value', 'unit', 'observed_time', 'status', 'source_text'];
 const FACT_STATUSES = new Set(['present', 'absent', 'unknown']);
 
@@ -39,11 +41,23 @@ export function applyVoiceProposal(state, proposal, turn) {
   const facts = new Map(state.facts.map(fact => [fact.id, fact]));
   const observations = new Map(state.observations.map(item => [item.fact_id, item]));
   const touched = new Set();
+  const withdrawn = [];
   const transcript = normalize(turn.transcript);
   if (facts.size !== state.facts.length || observations.size !== state.observations.length) return reject('invalid');
   for (const operation of proposal.operations) {
     const {fact_id: id, before, after, kind} = operation;
     const current = facts.get(id);
+    if (kind === 'retract_observation') {
+      const observation = observations.get(id);
+      if (touched.has(id) || !sameFact(current, before) || !observation || current.field !== 'troponin' ||
+          !normalize(operation.reason) || !normalize(operation.source_quote) ||
+          !transcript.includes(normalize(operation.source_quote))) return reject('conflict');
+      touched.add(id);
+      withdrawn.push(structuredClone(observation));
+      observations.delete(id);
+      facts.delete(id);
+      continue;
+    }
     if (touched.has(id) || after?.id !== id || !after.field || !normalize(after.source_text) ||
         !transcript.includes(normalize(after.source_text)) ||
         !FACT_STATUSES.has(after.status)) return reject('invalid');
@@ -63,10 +77,16 @@ export function applyVoiceProposal(state, proposal, turn) {
     facts.set(id, {...after});
   }
   const revision = state.revision + 1;
+  const impact = proposal.assessment_impact;
+  const complete = impact && [...touched].every(id => impact.fact_ids?.includes(id));
+  const reason = proposal.operations.map(operation => operation.reason).join(' ').slice(0, 600);
+  const change = {from_revision: state.revision, proposal_id: proposal.proposal_id, reason,
+    impact: complete ? impact : {domains: [], fact_ids: [...touched], full_review: true}};
   const receipt = {
     id: proposal.proposal_id, revision, kind: proposal.source_kind,
     text: proposal.source_text, raw_transcript: turn.raw_transcript ?? null,
     operations: structuredClone(proposal.operations),
+    withdrawn_observations: withdrawn,
   };
   return {
     status: 'applied', receipt,
@@ -75,7 +95,7 @@ export function applyVoiceProposal(state, proposal, turn) {
       source_events: [...(state.source_events ?? []), receipt],
       applied_proposal_ids: [...(state.applied_proposal_ids ?? []), proposal.proposal_id],
       prediction: {...state.prediction, status: 'stale'},
-      assessment: {...state.assessment, status: 'stale'},
+      assessment: invalidateAssessment(state.assessment, state.id, state.revision, revision, change),
     },
   };
 }

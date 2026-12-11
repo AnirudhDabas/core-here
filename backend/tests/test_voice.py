@@ -332,7 +332,7 @@ def test_answer_uses_topic_query_and_real_retrieved_ids(client, fake, monkeypatc
     from unittest.mock import Mock
     from backend import ccs_retrieval as ccs
     from backend.schemas import EvidenceResponse, Passage
-    page = ccs.catalog()[0]
+    page = next(p for p in ccs.catalog() if p["url"].startswith(ccs.SOURCES["classification"][1]))
     pid = page["id"]
     retrieve = Mock(return_value=EvidenceResponse(query="demo", passages=[Passage(**page, relevance=0.9)]))
     monkeypatch.setattr(ccs, "retrieve", retrieve)
@@ -348,7 +348,28 @@ def test_answer_uses_topic_query_and_real_retrieved_ids(client, fake, monkeypatc
     assert [p["url"] for p in res.json()["passages"]] == [page["url"]]
     assert len(res.json()["items"]) == 1
     assert res.json()["status"] == "draft_for_clinician_review"
-    assert res.json()["retrieval_mode"] == "ccs_guidelines"
+    assert res.json()["retrieval_mode"] == "ccs_with_acc_kidney_context"
+    prompt = fake.chat.call_args.kwargs["messages"][-1]["content"]
+    assert "Patients with chronic kidney disease" in prompt
+
+
+def test_reperfusion_population_check_uses_current_facts(client, fake, monkeypatch):
+    from backend import ccs_retrieval as ccs
+    from backend.schemas import EvidenceResponse, Passage
+    source = Passage(**ccs.catalog()[0], relevance=0.9)
+    monkeypatch.setattr(ccs, "retrieve", lambda *args: EvidenceResponse(query="STEMI", passages=[source]))
+    question = "Does the STEMI reperfusion passage apply to this patient?"
+    for status, phrase in [("absent", "no ST-segment elevation"), ("present", "documents ST-segment elevation"),
+                           ("unknown", "does not establish a consistent")]:
+        finding = {**fact("st", "ecg_st_elevation", ""), "status": status}
+        res = client.post("/voice/answer", json={**TURN, "question": question, "facts": [finding]})
+        assert res.status_code == 200
+        item, = res.json()["items"]
+        assert phrase in item["text"] and "unestablished" in item["text"]
+        assert item["fact_ids"] == ["st"] and item["passage_ids"] == [source.id]
+    res = client.post("/voice/answer", json={**TURN, "question": "What investigations are relevant?", "facts": []})
+    assert res.status_code == 422 and res.json()["detail"]["code"] == "no_evidence"
+    fake.chat.assert_not_awaited()
 
 
 def test_voice_retrieval_failure_is_explicit(client, fake, monkeypatch):

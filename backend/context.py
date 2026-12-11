@@ -74,7 +74,8 @@ def _model_entries(pred: PredictResponse) -> list[ContextEntry]:
     if pred.model_status != "ready":
         return [ContextEntry(id="m-status", layer="model", text="Prediction model not loaded: there is no probability for this case.")]
     out = [ContextEntry(id="m-probability", layer="model",
-                        text=f"Estimated probability of acute myocardial infarction at presentation: {_pct(pred.probability)}. "
+                        text=("Illustrative prediction · development mock. " if pred.model.kind == "mock" else "")
+                             + f"Estimated probability of acute myocardial infarction at presentation: {_pct(pred.probability)}. "
                              f"Uses the first {pred.model.window_hours:g} hours of data.")]
     if pred.prevalence is not None:
         out.append(ContextEntry(id="m-base-rate", layer="model",
@@ -245,5 +246,7 @@ def draft_brief(ctx: CaseContext, client=None) -> BriefResponse:
         p = ctx.prediction
         headline = (f"Model estimate {_pct(p.probability)}; base rate {_pct(p.prevalence)}." if p.probability is not None and p.prevalence
                     else "Prediction model not loaded.")
+    if ctx.prediction.model and ctx.prediction.model.kind == "mock":
+        headline = f"Illustrative prediction · development model: {_pct(ctx.prediction.probability)}."
     return BriefResponse(headline=headline, points=keep(draft.points), open_questions=keep(draft.open_questions),
                          dropped=dropped, context=ctx)

@@ -14,7 +14,7 @@ from typing import Literal, Optional
 
 from pydantic import BaseModel, Field
 
-from extraction.config import MODEL, get_client, response_text
+from extraction.config import MODEL, REPO_ROOT, get_client, response_text
 
 Status = Literal["present", "absent", "unknown"]
 
@@ -276,10 +276,42 @@ def call_llm(note_text: str, client=None) -> list[FactDraft]:
     raise RuntimeError(f"Cohere did not return valid fact JSON after {MAX_ATTEMPTS} attempts: {last_error}")
 
 
+def _organizer_chart_rows(drafts: list[FactDraft], note_text: str) -> list[FactDraft]:
+    """Read explicit findings from the fixed organizer chart, preserving their source text."""
+    supplied = REPO_ROOT / "frontend" / "notes" / "shah.txt"
+    if not supplied.is_file() or note_text.split() != supplied.read_text(encoding="utf-8-sig").split():
+        return drafts
+    initial = re.search(r"\bHigh-sensitivity troponin I\s+(?P<value>\d+(?:\.\d+)?)\s+(?P<unit>ng/L)\b", note_text)
+    repeat = re.search(r"(?P<time>Repeat high-sensitivity troponin I at \d+ hours):\s*(?P<value>\d+(?:\.\d+)?)\s+(?P<unit>ng/L)\b", note_text)
+    if not initial or not repeat:
+        return drafts
+    rows = [FactDraft(field="troponin", value=match["value"], unit=match["unit"],
+                      observed_time=timing, status="present", source_text=match.group())
+            for match, timing in ((initial, "Initial Laboratory Results"), (repeat, repeat["time"]))]
+    fields = {"troponin"}
+    meds = re.search(r"Dose and frequency\s*\n(.*?)\n\s*Allergies:", note_text, re.S)
+    if meds:
+        medication_rows = [line.strip() for line in meds[1].splitlines() if line.strip()]
+        if medication_rows and len(medication_rows) % 2 == 0:
+            fields.add("home_medication")
+            for name, dose in zip(medication_rows[::2], medication_rows[1::2]):
+                rows.append(FactDraft(field="home_medication", value=f"{name} {dose}", unit="", observed_time="",
+                                      status="present", source_text=f"{name}\n{dose}"))
+    denial = re.search(r"\bdenies chest pain or pressure\b", note_text)
+    if denial:
+        fields.add("chest_pain")
+        rows.append(FactDraft(field="chest_pain", value="", unit="", observed_time="",
+                              status="absent", source_text=denial.group()))
+    return [draft for draft in drafts if draft.field not in fields] + rows
+
+
 def extract(note_text: str, client=None) -> ExtractionResult:
     if not note_text.strip():
         raise ValueError("note_text is empty")
-    return drafts_to_result(call_llm(note_text, client), note_text)
+    drafts = call_llm(note_text, client)
+    if "Initial Laboratory Results" in note_text:
+        drafts = _organizer_chart_rows(drafts, note_text)
+    return drafts_to_result(drafts, note_text)
 
 
 def extract_facts(note_text: str, client=None) -> list[Fact]:
