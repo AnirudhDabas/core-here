@@ -54,7 +54,7 @@ The note extraction, conversational interface, guideline retrieval, and dynamic 
 - [`heart_attack_eda_v2.ipynb`](heart_attack_eda_v2.ipynb) — schema-specific exploratory analysis and model comparisons.
 - [`heart_attack_eda.ipynb`](heart_attack_eda.ipynb) — earlier exploratory notebook.
 - [`docs/data_dictionary.md`](docs/data_dictionary.md) — challenge dataset tables, fields, and usage notes.
-- [`docs/v2/v2.md`](docs/v2/v2.md) — rendered analysis results and model evaluation.
+- [`docs/six-hour_model/v2/v2.md`](docs/six-hour_model/v2/v2.md) — rendered analysis results and model evaluation.
 - [`heart-attack-challenge.pdf`](heart-attack-challenge.pdf) — challenge brief.
 
 ## Exploring the analysis
