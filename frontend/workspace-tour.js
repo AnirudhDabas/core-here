@@ -134,7 +134,7 @@
       text: 'Among 3,000 held-out encounters, 159 had MI. AUROC was 0.889. The calibration slope was 1.055. The curve compares predicted probabilities with observed outcomes.',
       tab: 'summary',
       action: 'validation',
-      target: '#model-validation figure',
+      target: '#model-validation img',
       script:
         'The released grader used three thousand held-out encounters. Of these, 159 had an MI. AUROC was point eight eight nine and the calibration slope was one point zero five five. The curve shows how closely predicted and observed risk agreed.',
       seconds: 22,
@@ -197,7 +197,7 @@
   ];
 
   let host, card, frame, framePage, index, generation, anchor, updateId, origin, returnFocus;
-  let currentStep, initialEdits;
+  let currentStep, initialEdits, preparedSurface;
   let loading = false,
     suspended = false,
     unavailable = false,
@@ -219,6 +219,7 @@
     if (!doc) return null;
     for (const s of selector.split(', ')) {
       const node = q(s, doc);
+      if (node?.tagName === 'IMG' && (!node.complete || !node.naturalWidth)) continue;
       if (node?.getBoundingClientRect().width && node.getBoundingClientRect().height) return node;
     }
     return null;
@@ -283,6 +284,7 @@
     window.addEventListener('scroll', schedule, true);
     window.addEventListener('resize', schedule);
     document.addEventListener('keydown', keyboard, true);
+    document.addEventListener('load', schedule, true);
     observer = new MutationObserver(schedule);
     observe(document.querySelector('#main'));
   }
@@ -386,6 +388,10 @@
     }
     if (selectedId !== shah) openPatient(shah);
     setTab(step.tab);
+    prepareControls(step);
+  }
+  function prepareControls(step) {
+    preparedSurface = q('#patientContent')?.firstElementChild;
     if (['explain', 'validation', 'timing-study'].includes(step.action)) {
       if (q('#explanation')?.hidden) q('#explain')?.click();
       if (['validation', 'timing-study'].includes(step.action) && q('#model-validation'))
@@ -538,6 +544,11 @@
   }
   function layout() {
     if (!host || suspended) return;
+    // Async results can rebuild the active tab with disclosures and controls reset.
+    if (!currentStep.page && currentStep.tab === activeTab && selectedId === shah &&
+        q('#patientContent')?.firstElementChild !== preparedSurface) {
+      prepareControls(currentStep);
+    }
     if (currentStep.action === 'prepare' && current()?.confirmed) {
       const state = scoreIsCurrent(current())
         ? 'Shah’s chart is confirmed and scored. Begin the presentation on his live estimate.'
@@ -666,6 +677,7 @@
     window.removeEventListener('scroll', schedule, true);
     window.removeEventListener('resize', schedule);
     document.removeEventListener('keydown', keyboard, true);
+    document.removeEventListener('load', schedule, true);
     host.remove();
     host = null;
     anchor = null;

@@ -13,7 +13,8 @@ with sync_playwright() as pw:
         exe = next((Path(os.environ["LOCALAPPDATA"]) / "ms-playwright").glob("chromium-*/chrome-win64/chrome.exe"))
     browser = pw.chromium.launch(executable_path=str(exe))
     for width, height in [(1366,768), (390,844), (320,650)]:
-        p = browser.new_page(viewport={"width":width,"height":height}, reduced_motion="reduce")
+        p = browser.new_page(viewport={"width":width,"height":height},
+                             reduced_motion="no-preference" if width==1366 else "reduce")
         errors = []
         p.on("pageerror", lambda error: errors.append(str(error)))
         p.goto(base if width==1366 else base+"/?tour=1")
@@ -81,10 +82,21 @@ with sync_playwright() as pw:
                         p.wait_for_function("current().voiceAssessment?.status==='draft' && current().voiceAssessment.case_revision===current().revision",timeout=90000)
                 else:
                     assert ("propose" if i==5 else "assessment") in p.frames[-1].locator(".trace-result").inner_text()
+            if i in (10, 11):
+                # A late assessment or survey can replace the entire physician surface.
+                p.evaluate("render()")
+                p.wait_for_function("document.querySelector('#model-validation')?.open && !document.querySelector('#explanation').hidden", timeout=4000)
+            if i==10:
+                p.wait_for_function("""() => {
+                    const img = document.querySelector('#model-validation img');
+                    if (!img?.complete || !img.naturalWidth) return false;
+                    const r = img.getBoundingClientRect();
+                    return r.width >= 180 && document.elementFromPoint(r.x+r.width/2, r.y+r.height/2) === img;
+                }""", timeout=4000)
             if i==11:
                 assert "1.17%" in p.locator(".timing-study").inner_text()
             if i==12:
-                assert 'SBAR' in p.frames[-1].locator('.ledger').inner_text()
+                assert 'SBAR' in p.frames[-1].locator('.nurse-content .handoff').inner_text()
             if i==14:
                 p.frames[-1].locator('#preview').click(timeout=4500)
                 assert 'Illustrative' in p.frames[-1].locator('#status').inner_text()
