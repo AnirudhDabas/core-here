@@ -517,7 +517,7 @@
     q('.guide-credit strong', host).textContent =
       index === -1
         ? 'Synthetic encounter · Bed 12'
-        : step.who + ' · ' + fmt(seconds) + '–' + fmt(seconds + step.seconds);
+        : fmt(seconds) + '–' + fmt(seconds + step.seconds);
     card.dataset.character = step.character || 'physician';
     q('h2', card).textContent = step.title;
     q('.guide-script', card).href = index < 0 ? 'tour-notes.html' : 'tour-notes.html#stop-' + (index + 1);

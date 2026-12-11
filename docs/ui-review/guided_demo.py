@@ -28,6 +28,7 @@ with sync_playwright() as pw:
             if i:
                 page.locator("#next").click()
             assert page.locator("#counter").inner_text() == f"{i+1:02d} / 12"
+            assert page.locator(".byline, #presenter").count() == 0
             if i == 2:
                 slider = page.locator("#hour")
                 slider.fill("0")
