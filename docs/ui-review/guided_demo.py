@@ -119,6 +119,7 @@ with sync_playwright() as pw:
     assert page.locator(".run-sheet section").count() == 12
     assert len(set(page.evaluate("presenters"))) == 5
     page.locator(".run-sheet section a").last.click()
-    assert page.locator("#counter").inner_text() == "12 / 12"
+    page.wait_for_url("**/demo.html#bedside")
+    page.locator("#counter").filter(has_text="12 / 12").wait_for()
     browser.close()
 print("Verified all 12 scenes at three sizes, live scoring, interactive controls, sources and prediction failure/mock labeling.")

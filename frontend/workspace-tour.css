@@ -41,6 +41,12 @@
   backdrop-filter: blur(1px);
   -webkit-backdrop-filter: blur(1px);
 }
+#workspace-guide.guide-setup .guide-backdrop {
+  background: transparent;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  pointer-events: none;
+}
 #workspace-guide .guide-leader {
   position: absolute;
   inset: 0;
@@ -267,3 +273,5 @@
   color: #f5dfa6;
   font-size: 12px;
 }
+
+#workspace-guide .guide-script {color:#e9e7d3;font:12px "Segoe UI",sans-serif;text-underline-offset:3px;margin-right:4px}

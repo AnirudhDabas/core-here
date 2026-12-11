@@ -6,14 +6,18 @@ Run `./start-preview.ps1 -Approved -Port 8135` on Windows, then choose **Guided 
 
 | Time | Presenter | Workspace |
 | --- | --- | --- |
-| 0:00–1:15 | Mahek | Roster, Shah, six-hour timeline, ECG source, prior chart |
-| 1:15–2:30 | Ammielle | Confirm chart, live probability, driver comparisons, held-out grading plot |
-| 2:30–3:45 | Ananya, then Anirudh | Copilot, guideline retrieval, notes, reviewable correction, assessment refresh |
-| 3:45–5:00 | Anirudh, then Maggie | Nursing observations, SBAR handoff, shared brief, optional Watch readings, patient survey |
+| 0:00–1:15 | Mahek | Open on Shah’s estimate, rewind the troponin evidence, reveal the repeat, then ask the copilot what it means |
+| 1:15–2:30 | Anirudh, then Ananya | Propose a correction, confirm it, inspect the before-and-after record, refresh the assessment and check guideline applicability |
+| 2:30–3:45 | Ammielle | Verify the ECG source, explain a fitted driver, show held-out calibration, then show what happened with arrival-only inputs |
+| 3:45–5:00 | Maggie | Carry the confirmed chart into SBAR and the patient brief, demonstrate the optional Watch preview, then return to Shah’s bedside question |
 
-For a fresh Shah chart, explicitly choose **Confirm chart & score** in the highlighted chart footer. For a live correction, **Use sample request** fills an empty copilot composer. Send it and inspect the proposal before **Apply update**. After an applied correction the guide opens the actual assessment. Without an applied change it opens the labelled recorded evaluation. Clicking **Next** never confirms the chart or applies a proposal.
+On a fresh chart the untimed preparation screen points to **Confirm chart & score**. Review the findings, explicitly confirm, and choose **Begin tour**. An already confirmed chart opens directly on Shah’s current MI estimate. For a repeatable rehearsal of the original case, use a fresh browser profile. A prior confirmed withdrawal stays in the chart.
 
-The illustrated slide presentation and its printable script remain available separately. [Story presentation](http://127.0.0.1:8135/demo.html) · [Story run sheet](http://127.0.0.1:8135/demo.html?script)
+The first two evidence stops replay real scores calculated with only the eligible troponins changed. In the original approved-model fixture, 185 ng/L yielded 47.4%. Adding the 342 ng/L repeat yielded 61.6%. These are six-hour model comparisons using fixed non-lab inputs. The separate arrival-stage research appears later.
+
+At the correction, **Use sample request** fills an empty composer. Send it and review the proposal before **Apply update**. With a confirmed edit the next two stops open the actual before-and-after record and current assessment. Skipping Apply uses the labelled recorded workflow. [Five-minute live presenter script](http://127.0.0.1:8135/tour-notes.html)
+
+The illustrated story presentation has its own sequence. [Story presentation](http://127.0.0.1:8135/demo.html) · [Story run sheet](http://127.0.0.1:8135/demo.html?script)
 
 ## Short technical walkthrough
 
