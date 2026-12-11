@@ -83,8 +83,10 @@ function sidebar(){
  $('#patientsNav').classList.toggle('active',view==='patients'&&!selectedId);$('#settingsNav').classList.toggle('active',view==='settings');
  $('#recentPatients').querySelectorAll('[data-patient]').forEach(b=>b.onclick=()=>openPatient(b.dataset.patient));
 }
-function openPatient(id){stopClinicianTools();markSeen(current());view='patients';recentIds=[id,...recentIds.filter(x=>x!==id)];selectedId=id;activeTab='summary';render();window.scrollTo(0,0);}
-function showPatients(){stopClinicianTools();markSeen(current());view='patients';selectedId=null;render();}
+function openPatient(id){stopClinicianTools();markSeen(current());view='patients';recentIds=[id,...recentIds.filter(x=>x!==id)];selectedId=id;activeTab='summary';syncUrl();render();window.scrollTo(0,0);}
+function showPatients(){stopClinicianTools();markSeen(current());view='patients';selectedId=null;syncUrl();render();}
+/* The URL names the open patient (?view=physician&case=ID), so the role switcher and the back button land on the same patient. */
+function syncUrl(){const q=new URLSearchParams();q.set('view','physician');if(selectedId)q.set('case',selectedId);const next='?'+q.toString();if(location.search!==next)history.replaceState(null,'',location.pathname+next);}
 function showSettings(){stopClinicianTools();markSeen(current());view='settings';selectedId=null;render();}
 function setTab(tab) {
   if (tab === activeTab) return;
@@ -101,7 +103,7 @@ function setTab(tab) {
   $('#patientContent')?.classList.add('surface-arrive');
   window.scrollTo({top:0,behavior:'instant'});
 }
-function render(){document.body.classList.toggle('in-case',Boolean(selectedId));closeConversationInput();cleanupToolUrls();sidebar(); if(!selectedId)syncWorkspaceVoice(null); if(view==='settings'){renderSettings();return;} if(!selectedId){$('#breadcrumb').innerHTML='Workspace <span>/</span> My patients';renderRoster();}else{const p=current();if(!p){showPatients();return;}markSeen(p);$('#breadcrumb').innerHTML=`My patients <span>/</span> ${escapeHtml(p.name)}`;renderPatient(p);}}
+function render(){document.body.classList.toggle('in-case',Boolean(selectedId));const rs=document.getElementById('roleSwitch');if(rs)rs.innerHTML=roleLinks(view==='patients'?selectedId:null,'physician');closeConversationInput();cleanupToolUrls();sidebar(); if(!selectedId)syncWorkspaceVoice(null); if(view==='settings'){renderSettings();return;} if(!selectedId){$('#breadcrumb').innerHTML='Workspace <span>/</span> My patients';renderRoster();}else{const p=current();if(!p){showPatients();return;}markSeen(p);$('#breadcrumb').innerHTML=`My patients <span>/</span> ${escapeHtml(p.name)}`;renderPatient(p);}}
 function renderRoster(){
  $('#main').innerHTML=`<div class="board-head"><div><h1>My patients</h1><p class="board-sub" id="boardSub"></p></div><div class="board-actions"><button class="button small spark" id="handoffBtn" title="Cohere drafts a cited shift handoff from the board">Handoff summary</button><button class="button small" id="advanceClock" title="Demo: move the clock forward 30 minutes">◷ +30 min</button><button class="button primary small" id="addPatient"><span class="plus" aria-hidden="true">+</span>Add patient</button></div></div>
  <div class="kpis" role="group" aria-label="Filter patients" id="kpis"></div>
@@ -127,7 +129,7 @@ function renderRows(){
  const shahIndex=rows.findIndex(p=>p.id==='shah-demo');
  if(shahIndex>0)rows.unshift(...rows.splice(shahIndex,1));
  $('#resultCount').textContent=`Showing ${rows.length} of ${active.length} · ${ROSTER_SORTS.find(([id])=>id===rosterSort)[1].toLowerCase()}`;
- $('#directoryRows').innerHTML=rows.length?`<div class="table-wrap" role="region" aria-label="Patient table" tabindex="0"><table class="roster"><thead><tr><th>Patient</th><th>Status</th><th>MI risk</th><th>Since arrival <span class="th-sub">0 → 6 h</span></th><th>Repeat troponin</th><th>Next step</th></tr></thead><tbody>${rows.map(p=>{const h=hours.get(p.id),f=rosterFlag(p,h);return `<tr class="${f?.kind==='new'?'has-new':''}" data-row="${escapeHtml(p.id)}"><td><button class="patient-name person" data-patient="${escapeHtml(p.id)}"><span class="mini-avatar">${escapeHtml(p.initials)}</span><span><strong>${escapeHtml(p.name)}</strong> <small class="inline-meta">${escapeHtml([ageSex(p)==='chart not pulled'?'':ageSex(p),p.bed].filter(Boolean).join(' · '))}</small><small class="concern">${escapeHtml(p.reason)}</small>${flagMarkup(f)}</span></button>${insightMarkup(p)}${typeof patientSaysMarkup==='function'?patientSaysMarkup(p):''}</td><td>${careStatusMarkup(p,h)}</td>${rosterRiskCells(p,h)}<td>${laneCell(p,h)}</td><td>${repeatCell(p,h)}</td><td>${actionMarkup(p,h)}</td></tr>`;}).join('')}</tbody></table></div>`:!active.length?'<div class="empty"><h3>No active patients</h3></div>':`<div class="empty"><h3>No matching patients</h3><p>Try another name or bed, or clear the filter.</p><button class="button" id="clearSearch">Clear search and filters</button></div>`;
+ $('#directoryRows').innerHTML=rows.length?`<div class="table-wrap" role="region" aria-label="Patient table" tabindex="0"><table class="roster"><thead><tr><th>Patient</th><th>Status</th><th>MI risk</th><th>Since arrival <span class="th-sub">0 → 6 h</span></th><th>Repeat troponin</th><th>Next step</th></tr></thead><tbody>${rows.map(p=>{const h=hours.get(p.id),f=rosterFlag(p,h);return `<tr class="${f?.kind==='new'?'has-new':''}" data-row="${escapeHtml(p.id)}"><td><button class="patient-name person" data-patient="${escapeHtml(p.id)}"><span class="mini-avatar">${escapeHtml(p.initials)}</span><span><strong>${escapeHtml(p.name)}</strong> <small class="inline-meta">${escapeHtml([ageSex(p)==='chart not pulled'?'':ageSex(p),p.bed].filter(Boolean).join(' · '))}</small><small class="concern">${escapeHtml(p.reason)}</small>${flagMarkup(f)}${nurseFlagMarkup(p)}</span></button>${insightMarkup(p)}${typeof patientSaysMarkup==='function'?patientSaysMarkup(p):''}</td><td>${careStatusMarkup(p,h)}</td>${rosterRiskCells(p,h)}<td>${laneCell(p,h)}</td><td>${repeatCell(p,h)}</td><td>${actionMarkup(p,h)}</td></tr>`;}).join('')}</tbody></table></div>`:!active.length?'<div class="empty"><h3>No active patients</h3></div>':`<div class="empty"><h3>No matching patients</h3><p>Try another name or bed, or clear the filter.</p><button class="button" id="clearSearch">Clear search and filters</button></div>`;
  $('#directoryRows').querySelectorAll('[data-patient]').forEach(b=>b.onclick=e=>{e.stopPropagation();openPatient(b.dataset.patient);});
  $('#directoryRows').querySelectorAll('[data-open]').forEach(b=>b.onclick=e=>{e.stopPropagation();openPatient(b.dataset.open);setTab(b.dataset.tab);});
  $('#directoryRows').querySelectorAll('[data-row]').forEach(r=>r.onclick=()=>openPatient(r.dataset.row));
@@ -255,7 +257,11 @@ $('#resetDemo').onclick=()=>{if(!window.confirm('Reset the workspace? This clear
 $('#closeDialog').onclick=$('#cancelDialog').onclick=()=>$('#newPatientDialog').close();
 $('#newPatientForm').onsubmit=e=>{e.preventDefault();const data=new FormData(e.target);const name=data.get('name').trim(),bed=data.get('bed').trim(),reason=data.get('reason').trim(),note=data.get('note').trim(),fhirId=data.get('fhirId').trim()||null;if(!name||!bed||!reason||!note){toast('Enter a name, location, presenting concern and today’s note.');return;}const id='PT-'+Date.now().toString(36).toUpperCase();patients.push(newPatient({id,fhirId,name,bed,reason,initials:name.split(/\s+/).slice(0,2).map(x=>x[0]).join('').toUpperCase(),source:'Note entered at intake',noteText:note,arrivedAt:new Date(nowMs()).toISOString()}));persist();$('#newPatientDialog').close();e.target.reset();openPatient(id);toast('Patient added.');void pullIncomingCharts();};
 persist();
+/* Arriving from the role switcher or the nurse board: ?case=ID opens that patient; &pull=1 pulls a chart that is not pulled yet. */
+const startParams=new URLSearchParams(location.search);
+{const id=startParams.get('case');if(id&&patients.some(p=>p.id===id)){selectedId=id;recentIds=[id,...recentIds.filter(x=>x!==id)];}else if(startParams.get('view')==='physician'&&!id)selectedId=null;}
 render();
+{const p=current();if(startParams.get('pull')==='1'&&p&&!p.extraction&&!busy.has(p.id))void pullChart(p);if(startParams.has('view')||startParams.has('case'))syncUrl();}
 window.addEventListener('pagehide', () => syncWorkspaceVoice(null));
 window.addEventListener('pageshow', event => { if (event.persisted) render(); });
 document.addEventListener('keydown', event => {

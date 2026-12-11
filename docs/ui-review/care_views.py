@@ -25,20 +25,24 @@ with sync_playwright() as pw:
     physician.locator('#pvBtn').click()
     physician.locator('#pvOpen').wait_for()
     physician.locator('#pvClose').click()
-    physician.locator('.view-switch summary').click()
+    # Role switcher: same-tab links that keep the open patient. Opened here in their own pages so the
+    # physician, patient and nurse views can be watched side by side.
     tabs = []
-    for label in ("Patient view", "Nurse view"):
-        with context.expect_page() as new:
-            physician.get_by_role("link", name=label).click()
-        new.value.locator('main h1').wait_for()
-        tabs.append(new.value)
+    for label in ("Patient", "Nurse"):
+        href = physician.locator('.desk-actions .role-switch a', has_text=label).get_attribute('href')
+        assert f"case={physician.evaluate('current().id')}" in href, href
+        page = context.new_page(); page.goto(url.rstrip('/') + '/' + href)
+        if label == "Nurse":                     # the patient view becomes the patient's own phone page (no clinician switcher)
+            page.locator('main h1').wait_for()
+            assert page.locator('#roleSwitch .role.on').inner_text() == label
+        tabs.append(page)
     patient,nurse = tabs
     patient.wait_for_url("**/patient.html?t=*")
     assert "not ready to share" in patient.locator('.result').inner_text()
     assert patient.locator('a[href="watch.html"]').count() == 1
     assert "185" not in patient.locator('main').inner_text()
     nurse.get_by_role("button", name="Prepare handoff").click()
-    assert "confirmation pending" in nurse.locator('.ledger h2').inner_text()
+    assert "confirmation pending" in nurse.locator('.nurse-content .ledger h2').inner_text()
     physician.locator('[data-tab=chart]').click()
     physician.locator('#inputForm .review-foot button').click()
     physician.wait_for_function("current().prediction?.model?.kind==='mock'")
@@ -72,7 +76,44 @@ with sync_playwright() as pw:
     nurse.locator('#copyHandoff').click()
     nurse.get_by_text('Clipboard unavailable.',exact=False).wait_for()
     nurse.evaluate("delete navigator.clipboard.writeText")
-    nurse.get_by_role("button", name="Observations",exact=True).click()
+    nurse.get_by_role("button", name="Bedside",exact=True).click()
+    # Nurse vitals: NEWS2, red flags, and the flag on the physician roster.
+    assert "consciousness not recorded" in nurse.locator('.flags').inner_text()   # unrecorded ACVPU: NEWS2 incomplete, not normal
+    assert "4 so far" in nurse.locator('.news2-now').inner_text()                 # partial total stated plainly
+    assert nurse.locator('.acvpu-quick [data-acvpu]').count() == 5               # one-tap ACVPU offered
+    assert nurse.locator('td.pain', has_text='Denies').count() == 1               # never "None"
+    assert not nurse.locator('.phys-detail').evaluate("d => d.open")             # physician detail closed by default
+    nurse.locator('#openVitals').click()
+    for k, v in {"rr": "22", "spo2": "91", "sbp": "130", "dbp": "80", "hr": "104", "temp": "37"}.items():
+        nurse.locator(f'#vf-{k}').fill(v)
+    nurse.locator('#vf-onO2').select_option('air'); nurse.locator('#vf-acvpu').select_option('A'); nurse.locator('#vf-chestPain').select_option('new')
+    nurse.locator('#vitalsForm button[type=submit]').click()
+    nurse.locator('.flag.call', has_text='New chest pain').wait_for()
+    assert nurse.locator('.flag.call', has_text='Low oxygen').count() == 1
+    assert 'NEWS2 6' in nurse.locator('.news2-now').inner_text()
+    physician.evaluate("showPatients()")
+    physician.locator('.roster-flag.nurse.call', has_text='NEWS2 6').wait_for()
+    assert not physician.evaluate("localStorage.getItem(storageKey).includes('chestPain')")  # nurse vitals never enter the chart store
+    physician.evaluate("openPatient('shah-demo')")
+    listing = context.new_page()
+    listing.goto(url+'/care.html?view=nurse')
+    listing.locator('.pt-row').first.wait_for()
+    total = listing.evaluate('CASES.length')
+    assert listing.locator('.pt-row').count() + listing.locator('.pt-quiet').count() == total
+    assert listing.locator('.pt-quiet a.pull').count() == listing.locator('.pt-quiet').count()   # unpulled charts: one quiet line + Pull chart
+    assert f'Showing {total} of {total}' in listing.locator('.assign.chip summary').inner_text()
+    assert listing.locator('.pt-quiet a.pull').count() == listing.locator('.pt-quiet').count()   # unpulled charts: one quiet line + Pull chart
+    assert 'call' in listing.locator('.pt-row').first.get_attribute('class')          # call-level flags sort first
+    assert 'call' in listing.locator('.pt-row', has_text='Shah').get_attribute('class')  # Shah's new chest pain is call-level
+    listing.screenshot(path=out/"nurse-list.png", full_page=True)
+    listing.close()
+    if os.getenv("CARE_LIVE_DRAFT") == "1":
+        nurse.get_by_role("button", name="Prepare handoff").click()
+        nurse.locator('#draftSbar').click()
+        nurse.locator('.ai-draft .sbar-line').first.wait_for(timeout=120000)
+        nurse.wait_for_function("!document.querySelector('.conf .wait')", timeout=90000)
+        assert 'AI confidence' in nurse.locator('.conf').inner_text()
+        nurse.get_by_role("button", name="Bedside",exact=True).click()
     for width, device in [(1366,"desktop"),(390,"mobile"),(320,"compact")]:
         for p, role in [(patient,"patient"),(nurse,"nurse")]:
             p.set_viewport_size({"width":width,"height":850})

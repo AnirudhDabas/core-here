@@ -357,6 +357,19 @@ input[type=range]{accent-color:var(--brand)}
 #patientContent .summary-reason{display:none}
 #patientContent .summary-status{margin-top:0}
 
+/* Nurse-recorded vitals (nurse view) */
+.roster-flag.nurse{color:#24525c;background:#eaf3f4;border:1px solid #c4dadd}
+.roster-flag.nurse.urgent{color:#8a5a10;background:#fdf3e1;border-color:#ecd3a4}
+.roster-flag.nurse.call{color:#fff;background:#a3302a;border-color:#a3302a}
+.roster-flag.nurse.call .flag-dot{background:#fff}
+
+/* Nurse escalation inside the physician case view */
+.nurse-escalation{display:flex;flex-wrap:wrap;gap:4px 14px;align-items:baseline;margin:0 0 14px;padding:10px 14px;border:1px solid #e3b4b0;background:#fbeceb;border-radius:9px;font-size:13px;color:#5c2a26}
+.nurse-escalation b{color:#a3302a}
+.nurse-escalation details{flex-basis:100%}
+.nurse-escalation summary{cursor:pointer;font-size:12px}
+.nurse-escalation p{margin:6px 0 0;white-space:pre-wrap}
+
 /* ===== Patient view (clinician side) ===== */
 .pv-btn{margin-left:8px}
 .pv-dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:#c0563f;margin-left:2px}
