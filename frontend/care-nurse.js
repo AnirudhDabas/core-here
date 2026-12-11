@@ -371,8 +371,10 @@ function aiBlock(p) {
 }
 function handoff(p, rows) {
   if (!p.confirmed) return '<section class="ledger"><h2>Chart confirmation pending</h2><p>The physician confirms the extracted chart before it is used to prepare a handoff.</p></section>';
-  return `<section class="ledger handoff"><div class="section-heading"><h2>SBAR handoff</h2><small>Draft · revision ${esc(p.revision)}</small></div>
-    ${handoffParts(p, rows).map(([label, value]) => `<div class="sbar-line"><h3>${label}</h3><p>${esc(value)}</p></div>`).join('')}
+  const [situation, ...remainingParts] = handoffParts(p, rows).map(([label, value]) =>
+    `<div class="sbar-line"><h3>${label}</h3><p>${esc(value)}</p></div>`);
+  return `<section class="ledger handoff"><div class="handoff-summary"><div class="section-heading"><h2>SBAR handoff</h2><small>Draft · revision ${esc(p.revision)}</small></div>
+    ${situation}</div>${remainingParts.join('')}
     ${aiBlock(p)}
     <label for="bedside">Bedside assessment <small>(optional)</small></label><textarea id="bedside" rows="2" maxlength="1000" placeholder="Add what you observed at the bedside.">${esc(bedsideText)}</textarea>
     <label for="request">Recommendation / request</label><textarea id="request" rows="3" maxlength="1000" placeholder="What do you need the receiving clinician to review?">${esc(requestText)}</textarea>

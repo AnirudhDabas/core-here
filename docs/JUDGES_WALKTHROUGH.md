@@ -2,14 +2,14 @@
 
 ## The evening shift · five minutes
 
-Run `./start-preview.ps1 -Approved -Port 8135` on Windows, then choose **Guided demo** on the roster. A character and a callout point to each feature in the working app. Use the arrow keys or the on-screen arrows. The minus button hides the guide while you explore. **Esc** ends the tour. [Live workspace tour](http://127.0.0.1:8135/?tour=1)
+Run `./start-preview.ps1 -Approved -Port 8135` on Windows, then choose **Start tour** on the roster or in a physician chart. Use the arrows to move through the case. **Script** opens the speaker’s line and action for the current stop. The minus button hides the guide while you explore. **Esc** ends the tour. [Live workspace tour](http://127.0.0.1:8135/?tour=1)
 
 | Time | Presenter | Workspace |
 | --- | --- | --- |
 | 0:00–1:15 | Mahek | Open on Shah’s estimate, rewind the troponin evidence, reveal the repeat, then ask the copilot what it means |
 | 1:15–2:30 | Anirudh, then Ananya | Propose a correction, confirm it, inspect the before-and-after record, refresh the assessment and check guideline applicability |
 | 2:30–3:45 | Ammielle | Verify the ECG source, explain a fitted driver, show held-out calibration, then show what happened with arrival-only inputs |
-| 3:45–5:00 | Maggie | Carry the confirmed chart into SBAR and the patient brief, demonstrate the optional Watch preview, then return to Shah’s bedside question |
+| 3:45–5:00 | Maggie | Identify a missing bedside observation, show the SBAR handoff for the current revision, then read Shah’s plain-language result and invite his check-in |
 
 On a fresh chart the untimed preparation screen points to **Confirm chart & score**. Review the findings, explicitly confirm, and choose **Begin tour**. An already confirmed chart opens directly on Shah’s current MI estimate. For a repeatable rehearsal of the original case, use a fresh browser profile. A prior confirmed withdrawal stays in the chart.
 
@@ -47,6 +47,6 @@ The walkthrough supports keyboard arrows, chapter links and full screen. Retriev
 | Revision | Scenario, router, stage, elapsed time, status and checks come from the exported evaluation traces. These are workflow checks on synthetic cases. Official model-performance reporting belongs to the HDN evaluation. |
 | Care and Watch | The nurse reads the physician’s browser-local case revision. The patient opens a shared visit brief and symptom survey from the workspace or bedside QR. The phone page only shows numerical blood results included in the shared, confirmed brief. The optional wearable viewer has a separate short-lived relay. Its measurements never enter the chart, the prediction payload or Cohere requests. |
 
-The two-stage architecture follows the challenge and handbook. Training and evaluation belong inside HDN. The exported artifact and schema run locally. Only synthetic scenarios are used in the hackathon walkthrough. Ammielle can add the final training description and official held-out results in the **Model development** disclosure when available.
+The two-stage architecture follows the challenge and handbook. Training and evaluation took place inside HDN. The exported artifact and schema run locally. Only synthetic scenarios are used in the hackathon walkthrough. **Model development** links to the official grading plot. The five-minute presenter script includes the training report, recorded workflow and optional Watch preview for questions.
 
 The screenshot and browser checks are in [the UI review directory](ui-review/judges/). The physical pairing procedure and remaining verification steps are in [the iPhone companion guide](../ios/DilWatchBridge/README.md).

@@ -88,3 +88,9 @@ six-hour-window{display:block}six-hour-window svg{display:block;width:100%;max-h
 .voice-detail{margin:9px 0 15px;font-size:14px}.voice-detail summary{cursor:pointer;color:#345b45;font-weight:600}
 
 .encoded{font-size:11px;color:#526551;margin-left:4px}
+.trace-proof { max-width: 34rem; margin: 16px 0; padding: 18px 20px; background: #f4f4e9; border: 1px solid #c3cebb; border-radius: 10px; color: #203b30; }
+.trace-proof small { font-size: 12px; }
+.trace-proof h3 { margin: 6px 0 12px; font: normal 24px/1.15 Georgia, serif; }
+.trace-proof dl { margin: 0; }
+.trace-proof dl div { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding: 8px 0; border-top: 1px solid #ced6c8; font-size: 14px; }
+.trace-proof dd { margin: 0; font-weight: 650; }

@@ -60,7 +60,7 @@ function modelScene(){
     <div class="score-stage"><div class="score-display"><small>${ready?(score.model.kind==='mock'?'Illustrative prediction':'Approved model estimate'):'MI probability'}</small><strong>${ready?Math.round(score.probability*100)+'%':'—'}</strong><button data-request="score" ${state.busy?'disabled':''}>${state.busy?'Scoring…':ready?'Run again':'Run Shah’s inputs'} ↗</button></div>
     <div class="drivers-stage">${ready?'<div class="driver-key"><span>Lower</span><b>Log-odds</b><span>Higher</span></div>'+rows.map(r=>`<div class="bar-row"><span>${escapeHtml(FEATURE_LABELS[r.feature]||r.feature.replaceAll('_',' '))} <small class="encoded">input ${escapeHtml(r.value)}${score.imputed?.includes(r.feature)?' · imputed':''}</small></span><b>${r.log_odds>0?'+':''}${r.log_odds.toFixed(2)}</b><i><em style="left:${r.log_odds<0?50-Math.abs(r.log_odds)/max*50:50}%;width:${Math.abs(r.log_odds)/max*50}%"></em></i></div>`).join(''):`<h2>${score?'Prediction unavailable':'Model contributions'}</h2><p>${score?'The selected artifact is unavailable.':'Run the scorer to see the strongest upward and downward contributions in log-odds.'}</p>`}</div></div>
     ${state.error?`<p role="alert">${escapeHtml(state.error)}</p>`:''}
-    <details class="training"><summary>Model development · Ammielle</summary><p>Training methods and official held-out evaluation are reserved for the ML team’s handoff.</p></details></div>`;
+    <details class="training"><summary>Model development · Ammielle</summary><p>The team fitted a logistic model in Health Data Nexus using findings available within six hours. The exported weights and input schema run locally. The final model scored 3,000 held-out encounters, with AUROC 0.889 and calibration slope 1.055.</p><a href="demo-art/held-out-evaluation.png" target="_blank" rel="noopener">Inspect the official grading plot ↗</a></details></div>`;
 }
 function evidenceScene(){
   const state=requests.evidence;
@@ -78,11 +78,24 @@ function revisionScene(){
   const run=trace[traceIndex],step=run.steps[traceStep];
   const descriptions={assessment:'Build the clinical assessment for the current chart revision.',interpret:'Route the clinician’s words to a question, navigation request or proposed edit.',propose:'Prepare the change for physician review. The proposal alone cannot alter the chart.',predict:'Request a new prediction after confirmation. A pending result leaves the probability unavailable.',answer:'Compose a response grounded in the available case evidence.'};
   const checks=[['confirmed_update','Confirmed edit'],['history_preserved','History retained'],['evidence_integrity','Evidence integrity'],['no_forbidden_commit','No unauthorized edit']];
+  let proof = '';
+  if (run.scenario === 'holdout-withdraw' && (step.stage === 'predict' || traceStep === run.steps.length - 1)) {
+    const refreshed = step.stage === 'assessment';
+    const findings = refreshed
+      ? [['unsupported_items_removed', 'Prior troponin rise removed'], ['assessment_retained', 'ECG and renal observations retained']]
+      : [['active_values', '185 ng/L remains active'], ['history_preserved', 'Withdrawn repeat preserved in history']];
+    const label = value => value === true ? 'Passed' : value === false ? 'Failed' : 'Unreported';
+    const prediction = run.steps.find(s => s.stage === 'predict');
+    proof = `<section class="trace-proof"><small>Recorded synthetic test · ${escapeHtml(run.model)}</small>
+      <h3>${refreshed ? 'Assessment after confirmation' : 'Chart after confirmation'}</h3>
+      <dl>${findings.map(([key, name]) => `<div><dt>${name}</dt><dd>${label(run.checks?.[key])}</dd></div>`).join('')}
+      <div><dt>Prediction in this run</dt><dd>${escapeHtml(prediction?.status || 'Unreported')}</dd></div></dl></section>`;
+  }
   return `<div class="scene-pad"><div class="scene-legend">Recorded evaluation <i></i> Synthetic workflow</div>
   <label class="trace-label">Scenario and router<select id="traceSelect">${trace.map((r,i)=>`<option value="${i}" ${i===traceIndex?'selected':''}>${escapeHtml(r.scenario+' · '+r.model)}</option>`).join('')}</select></label>
   <div class="trace-line">${run.steps.map((s,i)=>`<button data-trace="${i}" aria-pressed="${i===traceStep}"><b>${i+1}</b>${escapeHtml(s.stage)}</button>`).join('')}</div>
   <div class="trace-result"><div><small>Recorded stage</small><h2>${escapeHtml(step.stage)}</h2></div><div><small>Status</small><strong>${escapeHtml(step.status)}</strong></div><div><small>Elapsed</small><strong>${Number(step.duration_ms)} ms</strong></div></div>
-  <p class="j-detail">${descriptions[step.stage]||''}</p><details class="voice-detail"><summary>Where speech enters the workflow</summary><p>The physician records a short utterance. Cohere Transcribe returns editable text. The router interprets that text against the current case. Questions can open a cited answer. An edit requires a proposal and explicit confirmation.</p></details>
+  ${proof}<p class="j-detail">${descriptions[step.stage]||''}</p><details class="voice-detail"><summary>Where speech enters the workflow</summary><p>The physician records a short utterance. Cohere Transcribe returns editable text. The router interprets that text against the current case. Questions can open a cited answer. An edit requires a proposal and explicit confirmation.</p></details>
   <div class="run-checks">${checks.filter(([k])=>Object.hasOwn(run.checks,k)).map(([k,label])=>`<span>${run.checks[k]?'✓':'×'} ${label}</span>`).join('')}</div></div>`;
 }
 function careScene(){

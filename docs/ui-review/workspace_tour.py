@@ -35,7 +35,12 @@ with sync_playwright() as pw:
                 guide.locator('[data-guide=next]').click()
             p.wait_for_function("document.querySelector('.guide-status')?.textContent === ''", timeout=14000)
             assert guide.locator(".guide-count").inner_text() == f"{i+1:02d} / 16"
-            p.wait_for_function("document.querySelector('.guide-ring')?.getBoundingClientRect().height > 5")
+            assert guide.locator('.guide-script').get_attribute('href').endswith(f'#stop-{i+1}')
+            try:
+                p.wait_for_function("document.querySelector('.guide-ring')?.getBoundingClientRect().height > 5", timeout=12000)
+            except Exception as error:
+                p.screenshot(path=out/f'{width}-{i+1:02d}-missing.png')
+                raise AssertionError((width,i+1,guide.inner_text(),p.frames[-1].url.split('?')[0])) from error
             assert p.evaluate("document.documentElement.scrollWidth <= innerWidth"), (width,i)
             if i==0:
                 p.wait_for_function("document.querySelector('.guide-card p').textContent.includes(document.querySelector('.reading .numeric').textContent.trim())")
@@ -63,6 +68,11 @@ with sync_playwright() as pw:
                 assert "?" in field.input_value()
                 field.press('ArrowRight')
                 assert guide.locator(".guide-count").inner_text().startswith('04')
+                if width==1366 and os.getenv("TOUR_LIVE_UPDATE")=="1":
+                    revision=p.evaluate("current().revision")
+                    p.locator('[data-voice=submit]').click()
+                    p.locator('[data-voice=output] details').first.wait_for(timeout=90000)
+                    assert p.evaluate("current().revision")==revision
             if i==4:
                 field=p.locator('#physicianVoice textarea').first
                 field.fill('')
@@ -81,7 +91,20 @@ with sync_playwright() as pw:
                     if i==6:
                         p.wait_for_function("current().voiceAssessment?.status==='draft' && current().voiceAssessment.case_revision===current().revision",timeout=90000)
                 else:
-                    assert ("propose" if i==5 else "assessment") in p.frames[-1].locator(".trace-result").inner_text()
+                    proof=p.frames[-1].locator(".trace-proof").inner_text()
+                    assert ("185 ng/L remains active" if i==5 else "Prior troponin rise removed") in proof
+                    assert "Passed" in proof and "pending" in proof
+            if i==7:
+                scope=p.locator('.guideline-scope[open]')
+                quotes=scope.locator('blockquote').all_text_contents()
+                assert quotes and quotes == p.evaluate("Array.from(new Set(factsOf(current()).filter(f=>f.field==='ecg_st_elevation').map(f=>f.source_text).filter(Boolean)))")
+                assert '2019-STEMI-Guidelines.pdf' in scope.locator('a').get_attribute('href')
+                if width==1366 and os.getenv("TOUR_LIVE_UPDATE")=="1":
+                    with p.expect_response(lambda r: r.url.endswith('/evidence/search'),timeout=90000) as result:
+                        p.get_by_role('button', name='Find guidance').click()
+                    assert result.value.ok
+                    if result.value.json()['passages']:
+                        p.locator('#guidancePanel .card-body .guidance-source').first.wait_for(state='attached',timeout=90000)
             if i in (10, 11):
                 # A late assessment or survey can replace the entire physician surface.
                 p.evaluate("render()")
@@ -96,10 +119,13 @@ with sync_playwright() as pw:
             if i==11:
                 assert "1.17%" in p.locator(".timing-study").inner_text()
             if i==12:
-                assert 'SBAR' in p.frames[-1].locator('.nurse-content .handoff').inner_text()
+                assert 'NEWS2' in p.frames[-1].locator('.news2-now').inner_text()
+            if i==13:
+                assert 'SBAR' in p.frames[-1].locator('.handoff-summary').inner_text()
             if i==14:
-                p.frames[-1].locator('#preview').click(timeout=4500)
-                assert 'Illustrative' in p.frames[-1].locator('#status').inner_text()
+                result=p.frames[-1].locator('.result, .result-letter').first
+                result.locator('.numbers summary').first.click()
+                assert 'ng/L' in result.inner_text()
             if i==15:
                 assert "5:00" in guide.locator(".guide-credit").inner_text()
             if width!=320:
@@ -134,20 +160,23 @@ with sync_playwright() as pw:
         p.close()
     # A missing feature must leave the presentation controls usable.
     p=browser.new_page()
-    p.route("**/watch.html", lambda route: route.fulfill(status=503, body="Watch page unavailable"))
+    p.route("**/care.html?view=nurse*", lambda route: route.fulfill(status=503, body="Nurse page unavailable"))
     p.goto(base+"/?tour=1")
     guide=p.locator("#workspace-guide")
-    for _ in range(15):
+    for _ in range(14):
         guide.locator("[data-guide=next]").click()
     guide.get_by_text("This feature is unavailable",exact=False).wait_for(timeout=16000)
+    guide.locator("[data-guide=next]").click()
     guide.locator("[data-guide=next]").click()
     assert "how are you feeling" in guide.locator("h2").inner_text()
     guide.get_by_role("button",name="Finish").click()
     assert p.locator("#directoryRows").is_visible()
-    p.goto(base+"/tour-notes.html")
+    p.goto(base+"/tour-notes.html#stop-11")
     assert p.locator("#tour-run-sheet section").count()==16
+    assert p.locator(".presenter-cue").count()==16
     assert "0:00" in p.locator("#tour-run-sheet section small").first.inner_text()
     assert "5:00" in p.locator("#tour-run-sheet section small").last.inner_text()
+    assert p.locator('#stop-11 h2').bounding_box()['y'] < 150
     # The actual feature and opening must handle a genuinely missing scoring response.
     p=browser.new_page()
     p.route("**/predict",lambda route:route.fulfill(status=503,body="unavailable"))

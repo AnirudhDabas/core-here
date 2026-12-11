@@ -20,179 +20,180 @@
   };
   const steps = [
     {
-      who: 'Mahek',
-      title: '5:30 p.m. Why return to bed 12?',
-      text: 'Mr. Shah came in short of breath. Dr. White opens his six-hour MI assessment before deciding who needs another look.',
-      tab: 'summary',
-      action: 'opening',
-      target: '.risk-field',
-      script:
-        'It’s five thirty. Dr. White is deciding who needs a second look before handover. Shah is short of breath and denies chest pain. Read the live estimate here. Dil shows the ECG and blood results behind it. Let’s rewind one result.',
+      who: "Mahek",
+      title: "5:30 p.m. Who needs a second look?",
+      text: "Dr. White is about to hand over bed 12. What do Shah’s first six hours tell him about a possible heart attack?",
+      tab: "summary",
+      action: "opening",
+      target: ".risk-field",
+      script: "It’s five thirty. Shah came in short of breath. Before handover, Dr. White wants to know whether a heart attack could explain it. Here is the estimate from his chart and the findings driving it.",
+      cue: "Read the percentage and one named driver on Risk. If scoring is unavailable, say so.",
       seconds: 19,
     },
     {
-      who: 'Mahek',
-      title: 'Rewind to the first blood test',
-      text: 'Read the first eligible sample alongside the model estimate. Keep the rest of the confirmed chart fixed so we can isolate what the repeat contributes.',
-      tab: 'overtime',
-      action: 'first',
-      target: '#evidenceReplay',
-      script:
-        'Here’s the model with only the first eligible troponin. Read the sample and percentage together. We hold the other confirmed inputs fixed so we can see exactly what the repeat adds.',
+      who: "Mahek",
+      title: "What did the first sample tell us?",
+      text: "Only troponin changes in this replay. The rest of Shah’s confirmed inputs stay fixed.",
+      tab: "overtime",
+      action: "first",
+      target: "#evidenceReplay",
+      script: "Let’s rewind the blood tests. This is the first result the team could see. We can ask the same model what it would estimate with just this sample.",
+      cue: "Point to the first troponin in ng/L and its estimate.",
       seconds: 14,
     },
     {
-      who: 'Mahek',
-      title: 'Now reveal the repeat',
-      text: 'The clock advances to the last available sample. Drag it back to compare the model’s two answers against the same chart.',
-      tab: 'overtime',
-      action: 'latest',
-      target: '#evidenceReplay',
-      script:
-        'Now the repeat comes back. Read both percentages and their difference. You can move the clock yourself. The later result disappears when it wasn’t available. This gives Dr. White a concrete reason to revisit the chart.',
+      who: "Mahek",
+      title: "What did the repeat add?",
+      text: "Move the evidence cutoff. A result only enters the comparison once it was available to the team.",
+      tab: "overtime",
+      action: "latest",
+      target: "#evidenceReplay",
+      script: "Now the repeat is available. Watch the change in percentage points. That gives Dr. White a reason to look at the trend alongside Shah’s ECG before handover.",
+      cue: "Drag the cutoff back once, then return to the latest sample. If there is only one result time, explain why there is no comparison.",
       seconds: 17,
     },
     {
-      who: 'Mahek',
-      title: 'What does that change for Shah?',
-      text: 'Ask the copilot how kidney disease affects interpretation of the troponin results. The answer can be questioned again in the same conversation.',
-      tab: 'summary',
-      action: 'voice',
-      target: '#physicianVoice',
-      script:
-        'Shah also has kidney disease. Ask how that changes interpretation, then ask which ECG finding matters here. The answers stay with this case. Anirudh, let’s make the question harder. What happens if the chart itself contains a mistake?',
+      who: "Mahek",
+      title: "How should we interpret Shah’s troponin?",
+      text: "Ask the copilot about Shah’s troponin. Follow up by asking which chart finding supports its answer.",
+      tab: "summary",
+      action: "voice",
+      target: "#physicianVoice",
+      script: "Shah also has kidney disease. How should that affect our interpretation? I can ask that aloud or type it, then ask for the supporting finding in the same conversation. Anirudh, suppose the lab calls us back.",
+      cue: "Use case question, then Send. Point to one returned source if available. Advance on time if the service is slow.",
       seconds: 25,
     },
     {
-      who: 'Anirudh',
-      title: '“That repeat belongs to another encounter.”',
-      text: 'Try the sample correction. Send it, inspect the proposed withdrawal, then choose Apply update if it matches the intended change.',
-      tab: 'summary',
-      action: 'correction',
-      target: '#physicianVoice',
-      script:
-        'Imagine the lab calls. The three-hour result belongs to another encounter. Send the correction and read what the copilot proposes to withdraw. The first sample should stay. A clinician can discard the proposal or choose Apply after checking it.',
+      who: "Anirudh",
+      title: "“That repeat belongs to another encounter.”",
+      text: "Send the fictional correction. Check the sample, value and collection time before choosing Apply update.",
+      tab: "summary",
+      action: "correction",
+      target: "#physicianVoice",
+      script: "The lab calls. The three-hour troponin belongs to another encounter. Cohere turns that correction into a proposal. I check the value and timestamp before I apply it. Until then Shah’s chart hasn’t changed.",
+      cue: "Use sample request, Send, then inspect the proposal. Only apply it if it identifies the intended result.",
       seconds: 24,
     },
     {
-      who: 'Anirudh',
-      title: 'Show exactly what changed',
-      text: 'Recorded synthetic test. The router proposed withdrawing the 3-hour sample. The evaluator then simulated clinician confirmation.',
-      page: 'how.html#revision',
-      action: 'withdraw',
-      target: '.trace-result',
-      script:
-        'If we just applied the edit, point to the two columns in the actual revision. Otherwise this is our recorded synthetic test. The important detail is which observation survived and which was withdrawn.',
+      who: "Anirudh",
+      title: "Which result survives the correction?",
+      text: "Recorded Command A+ test on the synthetic case. Inspect the checks on the retained sample and the revision history.",
+      page: "how.html#revision",
+      action: "withdraw",
+      target: ".trace-proof",
+      script: "The first sample belongs to Shah. The repeat was withdrawn. Keeping the original entry in the history lets the next clinician see why the interpretation changed. Ananya, what happens to the assessment?",
+      cue: "Show the live comparison after Apply, or identify the recorded workflow checks on screen.",
       seconds: 16,
     },
     {
-      who: 'Ananya',
-      title: 'Rebuild the assessment from the corrected chart',
-      text: 'Recorded synthetic test. The revised assessment retained the first sample and dropped the prior rise. Prediction was pending in this run.',
-      page: 'how.html#revision',
-      action: 'refresh',
-      target: '.trace-result',
-      script:
-        'Ananya here. Check which revision the assessment describes. An applied edit invalidates the earlier draft. The refreshed assessment should stop relying on the withdrawn rise. On the recorded path, the test’s prediction was pending.',
+      who: "Ananya",
+      title: "Can the old rise still support the assessment?",
+      text: "Recorded Command A+ test. Inspect which assessment items survived and whether a new prediction was available.",
+      page: "how.html#revision",
+      action: "refresh",
+      target: ".trace-proof",
+      script: "The old rise can no longer support the interpretation. Look at the assessment for the corrected revision. We can retain the ECG and kidney findings while removing the claim that depended on the repeat.",
+      cue: "Read the live refresh status or the recorded assessment checks. In the recorded run, prediction stayed pending.",
       seconds: 17,
     },
     {
-      who: 'Ananya',
-      title: 'Does the cited guideline fit?',
-      text: 'Find guidance searches the reviewed Canadian Cardiovascular Society collection using the confirmed findings. Read an applicable passage or its exclusion reason.',
-      tab: 'assessment',
-      target: '#guidancePanel',
-      script:
-        'We restrict retrieval to reviewed Canadian guidance and filter for applicability before reranking. Inspect the returned passage or exclusion. A passage about STEMI reperfusion needs evidence that it applies. Ammielle, where did the model’s ECG input come from?',
+      who: "Ananya",
+      title: "Would this guideline apply to Shah?",
+      text: "Compare the guideline’s population with Shah’s ECG wording. Choose Find guidance to retrieve passages for his confirmed chart.",
+      tab: "assessment",
+      action: "guidance",
+      target: "#guidancePanel .review-item.drafted, #guidancePanel .time-alert, #guidancePanel .guidance-empty, #guidancePanel .guidance-intro",
+      script: "A guideline about reperfusion in ST-elevation MI has a specific population. We need to check Shah’s ECG before using it. Cohere retrieves and reranks Canadian guidance, then drafts questions linked to the chart and the passage. Ammielle, show us the ECG source.",
+      cue: "Choose Find guidance. Open one returned citation or read its exclusion. If retrieval is unavailable, continue to the original note.",
       seconds: 18,
     },
     {
-      who: 'Ammielle',
-      title: 'Trace an ECG finding to the note',
-      text: 'Read the highlighted chart words. Preserving the negation in “No ST-segment elevation” matters when choosing guideline passages for review.',
-      tab: 'chart',
-      action: 'source',
-      target: '#sourceMark, #sourceBody, #pullChart',
-      script:
-        'The source says no ST-segment elevation. That is an explicit negative finding. The note also describes other ECG abnormalities. We preserve the wording for a clinician to verify the model inputs.',
+      who: "Ammielle",
+      title: "One word changes the ECG finding",
+      text: "Inspect the chart quote behind the ST-elevation input. The physician can check the extraction before it reaches the model.",
+      tab: "chart",
+      action: "source",
+      target: "#sourceMark, #sourceBody, #pullChart",
+      script: "The admission note says “no ST-segment elevation.” Dropping that first word changes the model input and which guideline applies. Cohere’s extraction keeps the source words for the clinician to check.",
+      cue: "Read the actual highlighted quote. The release uses only the supplied synthetic note for this case.",
       seconds: 16,
     },
     {
-      who: 'Ammielle',
-      title: 'Which inputs moved the estimate?',
-      text: 'Compare one fitted model term with its training reference. The other inputs stay fixed so the percentage comparison is interpretable.',
-      tab: 'summary',
-      action: 'explain',
-      target: '#explanation',
-      script:
-        'Take the largest driver on this screen. The comparison returns that fitted term to its training reference and holds the other terms fixed. That explains a patient-specific model calculation. It doesn’t establish the cause of Shah’s symptoms.',
+      who: "Ammielle",
+      title: "Why this percentage for this patient?",
+      text: "Each row compares Shah’s estimate with the estimate at that input’s training reference. Read one difference in percentage points.",
+      tab: "summary",
+      action: "explain",
+      target: "#explanation .panel, #explanation",
+      script: "We trained a logistic model inside Health Data Nexus and exported its weights and schema. Here on the laptop, we can change one model term to its reference and show how much it contributed for this patient.",
+      cue: "Point to the leading driver and its reference percentage. If scoring is unavailable, show the model status.",
       seconds: 19,
     },
     {
-      who: 'Ammielle',
-      title: 'How did it perform on unseen encounters?',
-      text: 'Among 3,000 held-out encounters, 159 had MI. AUROC was 0.889. The calibration slope was 1.055. The curve compares predicted probabilities with observed outcomes.',
-      tab: 'summary',
-      action: 'validation',
-      target: '#model-validation img',
-      script:
-        'The released grader used three thousand held-out encounters. Of these, 159 had an MI. AUROC was point eight eight nine and the calibration slope was one point zero five five. The curve shows how closely predicted and observed risk agreed.',
+      who: "Ammielle",
+      title: "How did it perform on unseen encounters?",
+      text: "Official six-hour model · 3,000 held-out encounters, 159 with MI. Mean predicted risk was 5.33%. The observed rate was 5.30%.",
+      tab: "summary",
+      action: "validation",
+      target: "#model-validation img",
+      script: "The model was fixed before we used the held-out labels. AUROC was 0.889 for distinguishing encounters with and without MI. For calibration, the diagonal is ideal agreement. The grader reported a slope of 1.055.",
+      cue: "Point to the curve against the diagonal. These figures describe the approved six-hour model, including when the workspace is running the illustrative model.",
       seconds: 22,
     },
     {
-      who: 'Ammielle',
-      title: 'What happens if you use it too early?',
-      text: 'Given arrival-only inputs, the six-hour model underestimated average risk. In a separate experiment, a model trained for arrival came closer to the observed rate.',
-      tab: 'summary',
-      action: 'timing-study',
-      target: '.timing-study',
-      script:
-        'We tested timing too. With arrival-only inputs, the six-hour model predicted just 1.17 percent on average. The arrival-specific research model predicted 5.28 percent against 5.30 percent observed. Maggie, what information travels to the bedside?',
+      who: "Ammielle",
+      title: "Why does the six-hour window matter?",
+      text: "At arrival, a troponin result may still be pending. Compare both models’ average estimates with the observed MI rate.",
+      tab: "summary",
+      action: "timing-study",
+      target: ".timing-study",
+      script: "We tried giving the six-hour model only arrival data. Average risk fell to 1.17 percent versus 5.30 percent observed. Refitting for arrival brought it to 5.28 percent. Timing changed what a missing test meant. Maggie, what should the nurse check now?",
+      cue: "Trace the three bars. The arrival-specific model is a separate research experiment.",
       seconds: 18,
     },
     {
-      who: 'Maggie',
-      title: 'What reaches the next shift?',
-      text: 'The nurse’s SBAR uses the confirmed chart revision. The nurse adds the bedside assessment and the request for the receiving clinician.',
+      who: "Maggie",
+      title: "What still needs checking at the bedside?",
+      text: "The nurse sees a bedside early-warning score alongside recorded vitals. Missing observations stay visible.",
       page: nurse,
-      action: 'handoff',
-      target: '.nurse-content .ledger',
-      script:
-        'The nurse needs a usable handoff. Here’s the situation, background and assessment for the confirmed chart revision. The nurse adds what they saw at the bedside and the request for the next shift. Check the actual troponin values in this draft.',
-      seconds: 22,
+      action: "observations",
+      target: ".news2-now, .vitals-panel",
+      script: "A nurse coming to bed 12 has a different question. What do I need to check now? Here’s the bedside early-warning score. If a component is missing, the nurse sees what still needs measuring.",
+      cue: "Read the NEWS2 status and any missing observation shown. Leave it unrecorded unless actually measured.",
+      seconds: 17,
     },
     {
-      who: 'Maggie',
-      title: 'What can Shah see?',
-      text: 'Shah receives a plain-language explanation of the shared heart tests. Open the details to see what the team has confirmed for him.',
+      who: "Maggie",
+      title: "What reaches the next shift?",
+      text: "The handoff uses the confirmed chart revision. The nurse adds a bedside assessment and a request for the receiving clinician.",
+      page: nurse,
+      action: "handoff",
+      target: ".handoff-summary, .nurse-content .ledger",
+      script: "Here’s the handoff for the same revision. The receiving clinician can see which blood results are on the record. The nurse can add what they observed and what they want reviewed.",
+      cue: "Read the revision and Situation. Show where the nurse adds the request.",
+      seconds: 21,
+    },
+    {
+      who: "Maggie",
+      title: "What does Shah hear about his blood test?",
+      text: "Open the numbers beneath the plain-language explanation. Shah can see which results the team has shared.",
       page: patient,
-      target: '.result, .result-letter',
-      script:
-        'Shah sees the shared visit brief in everyday language. He can open the details if he wants the numbers. The team controls when a confirmed result becomes available to him.',
-      seconds: 18,
-      character: 'patient',
+      target: ".result",
+      character: "patient",
+      script: "Shah gets a different explanation of the same visit. He can read what the blood test means, and open the measurements if he wants them. Read the sentence he sees here.",
+      cue: "Open the blood test numbers when available. Read what was actually shared.",
+      seconds: 17,
     },
     {
-      who: 'Maggie',
-      title: 'Bring in a patient-owned Watch',
-      text: 'Preview sample readings to explore heart and respiratory rate. A real sharing session uses the iPhone companion with the patient’s permission.',
-      page: 'watch.html',
-      target: '.watch-share',
-      script:
-        'For patients who opt in, the iPhone companion can share available Watch readings. Choose Preview for synthetic data. These measurements are displayed as optional context and stay outside the MI model.',
-      seconds: 15,
-      character: 'patient',
-    },
-    {
-      who: 'Maggie',
-      title: '“Mr. Shah, how are you feeling now?”',
-      text: 'Back in bed 12, Shah can answer in his preferred language. His care team reviews what he reports alongside the tests and decides what happens next.',
+      who: "Maggie",
+      title: "“Mr. Shah, how are you feeling now?”",
+      text: "A change Shah reports goes back to the care team. The physician reviews any suggested change to a model input.",
       page: patient,
-      target: '#survey, .questions',
-      script:
-        'Back in bed twelve, Dr. White can explain why he returned and ask, ‘Mr. Shah, how are you feeling now?’ Shah answers in his preferred language. That answer goes to the care team for review. The next decision is theirs.',
+      target: "#surveyBody .feel3, #surveyBody, #surveyHost .done",
+      character: "patient",
+      script: "At five thirty, Dr. White had a percentage and a question. Now he can explain which result he trusts, hand that evidence to the nurse, and hear from Shah in his own words. What Shah reports next comes back to the team for review.",
+      cue: "Point to Shah’s check-in or his submission receipt. Pause here for questions.",
       seconds: 20,
-      character: 'patient',
     },
   ];
 
@@ -231,6 +232,8 @@
       const timing = document.createElement('small');
       const title = document.createElement('h2');
       const words = document.createElement('p');
+      const cue = document.createElement('aside');
+      section.id = 'stop-' + (i + 1);
       timing.textContent =
         fmt(elapsed) +
         '–' +
@@ -241,11 +244,14 @@
         chapters[Math.floor(elapsed / 75)].rubric;
       title.textContent = String(i + 1).padStart(2, '0') + '  ' + step.title;
       words.textContent = step.script;
-      section.append(timing, title, words);
+      cue.className = 'presenter-cue';
+      cue.textContent = step.cue;
+      section.append(timing, title, words, cue);
       q('#tour-run-sheet').append(section);
       elapsed += step.seconds;
     }
     q('#print-script').onclick = () => window.print();
+    document.getElementById(location.hash.slice(1))?.scrollIntoView();
     return;
   }
   function mount() {
@@ -392,6 +398,7 @@
   }
   function prepareControls(step) {
     preparedSurface = q('#patientContent')?.firstElementChild;
+    if (step.action === 'guidance' && q('.guideline-scope')) q('.guideline-scope').open = true;
     if (['explain', 'validation', 'timing-study'].includes(step.action)) {
       if (q('#explanation')?.hidden) q('#explain')?.click();
       if (['validation', 'timing-study'].includes(step.action) && q('#model-validation'))
@@ -399,7 +406,10 @@
     }
     if (step.action === 'first' || step.action === 'latest')
       q('[data-sample-cutoff="' + step.action + '"]')?.click();
-    if (step.action === 'source') q('[data-fact="f28"]')?.click();
+    if (step.action === 'source') {
+      const finding = factsOf(current()).find(f => f.field === 'ecg_st_elevation');
+      if (finding) q('[data-fact="' + CSS.escape(finding.id) + '"]')?.click();
+    }
     if (step.action === 'voice' && q('#model-validation')?.open) {
       q('#model-validation').open = false;
       if (!q('#explanation').hidden) q('#explain').click();
@@ -425,7 +435,7 @@
       const buttons = [...doc.querySelectorAll('[data-trace]')];
       const stage =
         step.action === 'withdraw'
-          ? buttons.find((b) => b.textContent.includes('propose'))
+          ? buttons.find((b) => b.textContent.includes('predict'))
           : buttons.at(-1);
       if (!stage) return false;
       if (stage.getAttribute('aria-pressed') !== 'true') stage.click();
@@ -453,15 +463,18 @@
         text: 'This revision has fewer than two result times. Dil shows the available measurement and leaves the change unquantified.',
       };
     }
-    const applied = (caseRecord?.voiceSourceEvents?.length || 0) > initialEdits;
+    const latestEdit = caseRecord?.voiceSourceEvents?.slice(initialEdits).at(-1);
+    const applied = latestEdit?.withdrawn_observations?.some(
+      sample => sample.taken_at === 3 && sample.value === 342 && sample.unit === 'ng/L',
+    );
     if (applied && currentStep.action === 'withdraw') {
       currentStep = {
         ...currentStep,
         page: null,
         tab: 'summary',
         action: null,
-        target: '.revision-comparison',
-        text: 'Live chart revision. Compare the before and after columns: the retained sample, the withdrawn result and the scoring status all come from the confirmed edit.',
+        target: '.revision-comparison .withdrawal-track, .revision-comparison',
+        text: 'Live chart revision. Read the confirmed changes and the results that remain active.',
       };
     } else if (applied && currentStep.action === 'refresh') {
       currentStep = {
@@ -470,7 +483,7 @@
         tab: 'history',
         action: null,
         target: '#voiceAssessment',
-        text: 'This is the live assessment for the edited chart. Check its revision and refresh status, then inspect the remaining questions.',
+        text: 'Live assessment. Check the refresh status for this revision before reading the interpretation.',
       };
     }
     const step = currentStep;
@@ -507,6 +520,7 @@
         : step.who + ' · ' + fmt(seconds) + '–' + fmt(seconds + step.seconds);
     card.dataset.character = step.character || 'physician';
     q('h2', card).textContent = step.title;
+    q('.guide-script', card).href = index < 0 ? 'tour-notes.html' : 'tour-notes.html#stop-' + (index + 1);
     q('p', card).textContent =
       step.action === 'correction' && !canWithdraw
         ? 'The original repeat is unavailable for a new correction on this chart. Advance to inspect the recorded withdrawal test.'
@@ -570,8 +584,18 @@
           ' ' +
           (source === 'mock' ? 'Illustrative prediction: ' : 'Dil estimates a ') +
           score +
-          ' probability of MI at presentation. Rewind to see what his second blood test added.'
+          ' probability of MI at presentation. Read the leading drivers beside his results.'
         : presentation + ' ' + (q('.reading p')?.textContent || 'The current estimate is unavailable.');
+      if (q('p', card).textContent !== message) q('p', card).textContent = message;
+    }
+    if (currentStep.action === 'guidance') {
+      const panel = q('#guidancePanel');
+      let message = currentStep.text;
+      if (panel?.querySelector('.review-item.drafted')) {
+        message = 'Read the returned review question, check its cited findings and open the quoted passage. The clinician decides whether it applies.';
+      } else if (panel?.querySelector('.time-alert, .guidance-empty')) {
+        message = 'Read the retrieval or draft status shown here. Continue to the original ECG wording on the next stop.';
+      }
       if (q('p', card).textContent !== message) q('p', card).textContent = message;
     }
     // The app can replace the entire case surface when a prediction or a voice reply arrives.
@@ -598,7 +622,11 @@
       gap = 20;
     const cw = card.offsetWidth,
       ch = card.offsetHeight;
-    const r = anchor?.getBoundingClientRect();
+    let r = anchor?.getBoundingClientRect();
+    if (r && (r.bottom <= 0 || r.top >= h || r.right <= 0 || r.left >= w)) {
+      scrollToAnchor();
+      r = anchor.getBoundingClientRect();
+    }
     let area = null;
     if (r && r.right > 0 && r.left < w && r.bottom > 0 && r.top < h) {
       const l = clamp(r.left - 5, 3, w - 3),
@@ -621,10 +649,15 @@
         Math.max(0, Math.min(b.bottom, area.bottom) - Math.max(b.top, area.top));
       box = choices.sort((a, b) => overlap(a) - overlap(b))[0];
       if (overlap(box) > 0) {
-        const above = box.top - area.top,
-          below = area.bottom - box.bottom;
-        if (above > below) area = rect(area.left, area.top, area.width, Math.max(0, above - 10));
-        else area = rect(area.left, box.bottom + 10, area.width, Math.max(0, below - 10));
+        // A side-by-side card may touch only a few pixels of the target's edge.
+        // Keep the largest exposed rectangle on any side of the card.
+        const exposed = [
+          rect(area.left, area.top, Math.max(0, box.left - area.left - 8), area.height),
+          rect(box.right + 8, area.top, Math.max(0, area.right - box.right - 8), area.height),
+          rect(area.left, area.top, area.width, Math.max(0, box.top - area.top - 8)),
+          rect(area.left, box.bottom + 8, area.width, Math.max(0, area.bottom - box.bottom - 8)),
+        ];
+        area = exposed.sort((a, b) => b.width * b.height - a.width * a.height)[0];
       }
     }
     card.style.left = box.left + 'px';
@@ -705,6 +738,9 @@
     }
   });
   const startFromUrl = () => {
+    if (typeof openPatient !== 'function') return;
+    const launcher = q('.top-actions [data-start-guide]');
+    if (launcher) launcher.disabled = false;
     if (new URLSearchParams(location.search).get('tour') === '1') start();
   };
   document.addEventListener('workspace-ready', startFromUrl);

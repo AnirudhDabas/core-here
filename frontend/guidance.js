@@ -78,6 +78,25 @@ function mountGuidelines(p) {
   host.innerHTML = '<div class="panel-head"><div><h2>Guidelines and points to review</h2><p>CCS excerpts for these findings, and drafted points that quote them</p></div><button class="button small">Find guidance</button></div><div class="card-body" aria-live="polite"></div>';
   document.querySelector('#patientContent .workspace-grid > .stack').append(host);
   const button = host.querySelector('button'), body = host.querySelector('.card-body');
+  const intro = guidanceEl('div', 'guidance-intro');
+  const head = host.querySelector('.panel-head');
+  head.before(intro);
+  intro.append(head);
+  const ecgQuotes = [...new Set(factsOf(p).filter(f => f.field === 'ecg_st_elevation').map(f => f.source_text).filter(Boolean))];
+  if (p.confirmed && ecgQuotes.length) {
+    const scope = guidanceEl('details', 'guideline-scope');
+    scope.append(guidanceEl('summary', '', 'Compare guideline scope with the ECG'),
+      guidanceEl('small', '', '2019 CCS/CAIC focused update · page 2'),
+      guidanceEl('a', 'guidance-source', 'Reperfusion within 12 hours of symptom onset ↗'));
+    const source = scope.querySelector('a');
+    source.href = 'https://caic-acci.org/wp-content/uploads/2020/03/2019-STEMI-Guidelines.pdf#page=2';
+    source.target = '_blank';
+    source.rel = 'noopener';
+    scope.append(guidanceEl('p', '', 'This section addresses patients with ST-elevation myocardial infarction.'),
+      guidanceEl('small', '', 'Confirmed ECG finding · chart source'));
+    ecgQuotes.forEach(quote => scope.append(guidanceEl('blockquote', '', quote)));
+    intro.append(scope);
+  }
   if (typeof similarVerdictsMarkup === 'function') host.insertAdjacentHTML('beforeend', similarVerdictsMarkup(p));
   const ready = p.confirmed && !!p.input;
   button.disabled = !ready;

@@ -1114,6 +1114,8 @@ footer {
 .run-sheet h2 span {
   color: #9eaa9f;
 }
+.presenter-cue { margin: 10px 0; padding-left: 12px; border-left: 3px solid #92a497; color: #365145; font: 14px/1.45 system-ui, sans-serif; }
+.tour-references nav { display: flex; flex-wrap: wrap; gap: 12px 20px; }
 .run-sheet p {
   font-size: 17px;
   line-height: 1.5;
