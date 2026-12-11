@@ -9,7 +9,7 @@ const transientAudio = new Map();
 function audioDb() {
   if (!audioDatabase) audioDatabase = new Promise((resolve, reject) => {
     if (!window.indexedDB) return reject(new Error('Audio storage unavailable'));
-    const request = indexedDB.open('heartsight-audio-v1', 1);
+    const request = indexedDB.open('better-audio-v1', 1);
     request.onupgradeneeded = () => request.result.createObjectStore('clips');
     request.onsuccess = () => resolve(request.result);
     request.onerror = () => reject(request.error);
@@ -57,8 +57,8 @@ function scribeFor(p) {
   if (!p.scribe) p.scribe = {
     transcript: [], language: 'en', status: 'Ready',
     soap: {
-      s: p.note,
-      o: Object.entries(p.facts).map(([key, value]) => `${key}: ${value}`).join('\n') + '\nECG: ' + p.ecg,
+      s: p.reason,
+      o: snapshotFacts(p).map(([key, value]) => `${key}: ${value}`).join('\n'),
       a: '', p: ''
     }
   };
@@ -131,7 +131,7 @@ function startDemoScribe(p) {
   if (activeCapture) return;
   stopClinicianTools();
   const s=scribeFor(p); s.transcript=[]; s.demoComplete=false; s.status='Demo playing';
-  const lines=p.id==='DEMO-0412'?[
+  const lines=p.id==='shah-demo'?[
     {speaker:'Physician',text:'How are you feeling right now, Mr. Shah?'},
     {speaker:'Patient',text:'Still a bit short of breath. The sweating has calmed down.',original:{hi:'अभी भी थोड़ी साँस फूल रही है। पसीना कम हो गया है।',gu:'હજી પણ થોડો શ્વાસ ચડે છે. પરસેવો ઓછો થયો છે.'}},
     {speaker:'Physician',text:'Any pressure or pain in your chest, arm, or jaw?'},
@@ -216,22 +216,14 @@ function copilotMarkup(p) {
   return `<section class="panel"><div class="panel-head"><div><h2>Ask the copilot</h2><p>Explore the chart and unresolved information.</p></div><span class="pill demo">Demo responses</span></div><div class="card-body"><div class="question-chips"><button class="question-chip" data-question="Why high without chest pain?">Why high without chest pain?</button><button class="question-chip" data-question="Could kidney disease explain these results?">Could kidney disease explain this?</button><button class="question-chip" data-question="What if repeat troponin is flat?">What if troponin is flat?</button></div><form class="copilot-form" id="copilotForm"><input id="copilotQuestion" aria-label="Question for the copilot" placeholder="Ask about this patient…" required maxlength="1000"><button class="button primary">Ask</button></form><div id="copilotAnswers" class="copilot-answers" aria-live="polite"></div><p class="tool-hint">Scripted chart explanations. Live Cohere reasoning and guideline retrieval are pending.</p></div></section>`;
 }
 function checklistMarkup(p) {
-  return `<section class="panel"><div class="panel-head"><div><h2>Suggested next steps</h2><p>Illustrative review checklist · clinician decisions required</p></div><button class="button small" id="copyPlan">Copy to note</button></div><div class="card-body"><p class="tool-hint" style="margin-top:0">These restore the original prototype’s workflow. They are not generated or validated recommendations.</p>${p.id==='DEMO-0412'?reviewPrompts.map((item,i)=>`<label class="review-prompt"><input type="checkbox" data-plan="${i}" ${(p.selectedPlan||[]).includes(i)?'checked':''}><span><strong>${item.title}</strong><small>${item.note}</small>${item.url?`<a href="${item.url}" target="_blank" rel="noopener">${item.source} ↗</a>`:`<em>${item.source}</em>`}</span></label>`).join(''):'<p class="muted" style="font-size:12px">The original illustrative checklist is specific to Mr. Shah. Add patient-specific next steps in the encounter note.</p>'}<details style="margin-top:16px"><summary>Safety checks & source limitations</summary><div class="details-body">${p.id==='DEMO-0412'?'The supplied chart records eGFR 34 and home ASA 81 mg. Review renal considerations, medication history, and bleeding risk with the clinical reviewer. ':''}Guideline links are reference material; no applicable supporting passages have been retrieved or verified. Copying an item creates a draft, not an order.</div></details></div></section>`;
-}
-function findingsMarkup(p) {
-  return `<section class="panel"><div class="panel-head"><div><h2>Why this estimate</h2><p>Chart context, missing inputs, and model transparency</p></div></div><div class="card-body"><p class="tool-hint" style="margin-top:0">Model attributions are unavailable. The findings below describe the chart and are not ranked model drivers.</p>${Object.entries(p.facts).slice(0,4).map(([key,value])=>`<div class="data-row"><span>${escapeHtml(key)}</span><strong>${escapeHtml(value)}</strong></div>`).join('')}<details style="margin-top:15px"><summary>Missingness & model inputs</summary><div class="details-body">The feature schema and fitted preprocessing have not been supplied. No missing value is silently filled with a typical value. A model probability, validated category, confidence range, and attribution method remain unavailable.</div></details></div></section>`;
-}
-function defaultTroponin(p) {return Math.min(1000,Math.max(2,parseFloat(p.facts['Repeat hs-troponin I (3 h)'])||parseFloat(p.facts['Initial hs-troponin I'])||185));}
-function whatIfMarkup(p) {
-  const value=p.whatIfValue??defaultTroponin(p);
-  return `<section class="panel"><div class="panel-head"><div><h2>What if…</h2><p>Explore a hypothetical input without changing the chart.</p></div><button class="text-button" id="resetWhatIf">Reset</button></div><div class="card-body"><label for="whatIfTroponin" class="slider-label">Hypothetical peak hs-troponin I <strong id="whatIfValue">${value} ng/L</strong></label><input type="range" id="whatIfTroponin" min="2" max="1000" step="1" value="${value}" aria-describedby="whatIfHelp"><p id="whatIfHelp" class="tool-hint">Prediction unavailable until the exported model is connected. Moving the slider does not change the recorded values or the patient’s likelihood category.</p></div></section>`;
+  return `<section class="panel"><div class="panel-head"><div><h2>Suggested next steps</h2><p>Illustrative review checklist · clinician decisions required</p></div><button class="button small" id="copyPlan">Copy to note</button></div><div class="card-body"><p class="tool-hint" style="margin-top:0">These restore the original prototype’s workflow. They are not generated or validated recommendations.</p>${p.id==='shah-demo'?reviewPrompts.map((item,i)=>`<label class="review-prompt"><input type="checkbox" data-plan="${i}" ${(p.selectedPlan||[]).includes(i)?'checked':''}><span><strong>${item.title}</strong><small>${item.note}</small>${item.url?`<a href="${item.url}" target="_blank" rel="noopener">${item.source} ↗</a>`:`<em>${item.source}</em>`}</span></label>`).join(''):'<p class="muted" style="font-size:12px">The original illustrative checklist is specific to Mr. Shah. Add patient-specific next steps in the encounter note.</p>'}<details style="margin-top:16px"><summary>Safety checks & source limitations</summary><div class="details-body">${p.id==='shah-demo'?'The supplied chart records eGFR 34 and home ASA 81 mg. Review renal considerations, medication history, and bleeding risk with the clinical reviewer. ':''}Guideline links are reference material; no applicable supporting passages have been retrieved or verified. Copying an item creates a draft, not an order.</div></details></div></section>`;
 }
 function mountClinicianTools(p) {
   if(activeTab==='summary'||activeTab==='assessment'){
     const left=$('#patientContent .workspace-grid > .stack');
     const right=$('#patientContent .workspace-grid > .stack:last-child');
     if(left){left.insertAdjacentHTML('beforeend',checklistMarkup(p)+copilotMarkup(p));}
-    if(right){right.insertAdjacentHTML('beforeend',findingsMarkup(p)+whatIfMarkup(p));}
+    if(right){right.insertAdjacentHTML('beforeend',driversMarkup(p));}
     document.querySelectorAll('[data-plan]').forEach(input=>input.onchange=()=>{p.selectedPlan=Array.from(document.querySelectorAll('[data-plan]:checked')).map(el=>Number(el.dataset.plan));persist();});
     $('#copyPlan').onclick=()=>{
       const chosen=(p.selectedPlan||[]).map(i=>reviewPrompts[i]).filter(Boolean);
@@ -239,8 +231,6 @@ function mountClinicianTools(p) {
       appendEncounterDraft(p,'Draft review checklist (requires clinician review):\n'+chosen.map(item=>'• '+item.title).join('\n'));
       setTab('encounter');toast('Selected items copied to this patient’s encounter draft.');
     };
-    $('#whatIfTroponin').oninput=e=>{p.whatIfValue=Number(e.target.value);$('#whatIfValue').textContent=e.target.value+' ng/L';};
-    $('#resetWhatIf').onclick=()=>{p.whatIfValue=defaultTroponin(p);$('#whatIfTroponin').value=p.whatIfValue;$('#whatIfValue').textContent=p.whatIfValue+' ng/L';};
     $('#copilotForm').onsubmit=e=>{e.preventDefault();const q=$('#copilotQuestion').value.trim();if(q){askChartCopilot(p,q);$('#copilotQuestion').value='';}};
     document.querySelectorAll('[data-question]').forEach(button=>button.onclick=()=>askChartCopilot(p,button.dataset.question));
     paintCopilotAnswers(p);
@@ -253,16 +243,16 @@ function mountClinicianTools(p) {
 }
 function askChartCopilot(p,q){
   let text;
-  if(p.id!=='DEMO-0412')text='This patient’s recorded concern is '+p.reason+'. Mr. Shah’s scripted answers do not apply to this record. Live Cohere reasoning is not connected. Review this patient’s chart and document your own assessment.';
+  if(p.id!=='shah-demo')text='This patient’s recorded concern is '+p.reason+'. Mr. Shah’s scripted answers do not apply to this record. Live Cohere reasoning is not connected. Review this patient’s chart and document your own assessment.';
   else if(/kidney|ckd/i.test(q))text='The chart records CKD G3b, eGFR 34, and two hs-troponin I results: 185 and 342 ng/L. This demo brings those observations together for review; it cannot determine the cause or establish an MI diagnosis. Open Chart to inspect the original facts.';
-  else if(/flat|what if/i.test(q))text='The actual supplied repeat troponin is 342 ng/L after an initial 185 ng/L. A flat repeat result would be hypothetical. Use the What if control to preview a different input; its effect on probability is unavailable until the model is connected. The original chart is preserved.';
-  else if(/chest|why|risk/i.test(q))text='Mr. Shah’s note explicitly denies chest pain or pressure. It also records dyspnea, sweating, nausea, ECG findings, and two troponin results. Open Over time to inspect the latest category, its source, and the recorded reasons for changes. Sample categories are illustrative; clinician entries are identified separately. Actual model drivers are unavailable.';
+  else if(/flat|what if/i.test(q))text='The actual supplied repeat troponin is 342 ng/L after an initial 185 ng/L. A flat repeat result would be hypothetical. This workspace scores the confirmed chart only, not hypothetical inputs.';
+  else if(/chest|why|risk/i.test(q))text='Mr. Shah’s note explicitly denies chest pain or pressure. It also records dyspnea, sweating, nausea, ECG findings, and two troponin results. Open Over time to inspect the latest category, its source, and the recorded reasons for changes. The model’s own drivers are listed under Why this estimate.';
   else text='I can show the recorded facts and the demo explanations for chest pain, kidney disease, or repeat troponin. Live Cohere answers and source-backed clinical recommendations are not connected.';
   p.copilotHistory=p.copilotHistory||[];p.copilotHistory.push({q,text});p.copilotHistory=p.copilotHistory.slice(-10);persist();paintCopilotAnswers(p);
 }
 function paintCopilotAnswers(p){
   const box=$('#copilotAnswers');if(!box)return;
-  box.innerHTML=(p.copilotHistory||[]).map(item=>`<article class="copilot-answer"><h3>${escapeHtml(item.q)}</h3><p>${escapeHtml(item.text)}</p><details><summary>Show supporting context</summary><div class="details-body">Source: ${escapeHtml(p.source)}. ${escapeHtml(p.ecg)} No live model attribution or guideline retrieval was used.</div></details></article>`).join('');
+  box.innerHTML=(p.copilotHistory||[]).map(item=>`<article class="copilot-answer"><h3>${escapeHtml(item.q)}</h3><p>${escapeHtml(item.text)}</p><details><summary>Show supporting context</summary><div class="details-body">Source: ${escapeHtml(p.source)}. Scripted answer; no live model attribution or guideline retrieval was used.</div></details></article>`).join('');
 }
 async function resetAudioStorage(){
   transientAudio.clear();

@@ -1,0 +1,261 @@
+'use strict';
+/* Chart & sources: the flow that starts every case.
+   1. Past records come from the FHIR chart service (GET /chart/history). Context only.
+   2. Today's note is turned into verified facts by POST /extract (Cohere, quote-checked).
+   3. Facts are shown in the layout of the challenge dataset (docs/data_dictionary.md), each with its source quote.
+   4. The clinician reviews the proposed model input and confirms it.
+   5. POST /predict scores the confirmed input once per point in time a troponin result became available. */
+
+const busy = new Map();          // patient id -> message while a backend call is running
+const chartSelection = new Map(); // patient id -> fact id highlighted in the source note
+const flowErrors = new Map();    // patient id -> last error message
+
+/* ---- facts laid out as the dataset tables ---- */
+const TABLES = [
+  {key: 'encounters', file: 'encounters.csv', title: 'Encounter', first: 'column', time: null, feeds: 'age, male'},
+  {key: 'comorbidities', file: 'comorbidities.csv', title: 'Comorbidities', first: 'comorbidity', time: null, feeds: 'cm_count, cm_ckd, cm_heart_failure'},
+  {key: 'labs', file: 'labs.csv', title: 'Labs', first: 'test_name', time: 'collection_time', feeds: 'trop_measured, trop_repeated, trop_log_max, trop_abs_log_change'},
+  {key: 'vitals', file: 'vitals.csv', title: 'Vitals', first: 'vital_type', time: 'measurement_time', feeds: 'resp_rate_first'},
+  {key: 'ecg', file: 'ecg.csv', title: 'ECG', first: 'column', time: 'performed_date_time', feeds: 'ecg_done, ecg_st_elevation, ecg_st_depression, ecg_t_inverted, ecg_q_pathological'},
+  {key: 'imaging', file: 'imaging.csv', title: 'Imaging orders', first: 'modality', time: 'order_time', feeds: 'not used by the final model'},
+  {key: 'complaint', file: 'presenting_complaint.csv · admission_reasons.csv', title: 'Presenting complaint and documented history', first: 'item', time: null, feeds: 'sx_chest_discomfort, sx_radiation, sx_sweating, sx_cough_fever, hx_ischemic_heart_disease'},
+  {key: 'other', file: 'not in the dataset', title: 'Other documented facts', first: 'field', time: null, feeds: 'not used by the model'}
+];
+const HISTORY_FIELDS = new Set(['hypertension', 'diabetes', 'dyslipidemia', 'smoking', 'family_history_cad', 'ckd', 'heart_failure', 'peripheral_vascular_disease',
+  'copd', 'cerebrovascular_disease', 'dementia', 'malignancy', 'liver_disease', 'peptic_ulcer_disease', 'hiv', 'hemiplegia', 'connective_tissue_disease']);
+const ECG_COLUMN = {ecg_rhythm: 'rhythm', ecg_st_elevation: 'st_segment', ecg_st_depression: 'st_segment', ecg_t_wave_inversion: 't_wave', ecg_q_waves: 'q_wave'};
+function tableOf(field) {
+  if (field === 'age' || field === 'sex') return 'encounters';
+  if (HISTORY_FIELDS.has(field)) return 'comorbidities';
+  if (/^(heart_rate|blood_pressure|respiratory_rate|oxygen_saturation|temperature)$/.test(field)) return 'vitals';
+  if (/^ecg_/.test(field)) return 'ecg';
+  if (/troponin|creatinine|potassium|hemoglobin|glucose|bnp|egfr|sodium|lactate|hba1c|cholesterol|ldl/.test(field)) return 'labs';
+  if (/xray|x_ray|imaging|echo|ultrasound|angiogra|^ct_|_ct$/.test(field)) return 'imaging';
+  if (/^(chief_complaint|chest_pain|dyspnea|diaphoresis|nausea|palpitations|syncope|radiation_of_pain|cough|fever|prior_mi|coronary_artery_disease|prior_pci|prior_cabg)$/.test(field)) return 'complaint';
+  return 'other';
+}
+const fieldLabel = field => field.replace(/_/g, ' ');
+function factsOf(p) { return p.extraction?.facts || []; }
+function chartTables(p) {
+  const groups = Object.fromEntries(TABLES.map(t => [t.key, []]));
+  factsOf(p).forEach(f => groups[tableOf(f.field)].push(f));
+  return groups;
+}
+
+/* ---- hours after presentation, from the words in the note ---- */
+function hoursOf(text) {
+  if (!text) return null;
+  const m = /(\d+(?:\.\d+)?)\s*(?:-\s*)?(?:h\b|hr|hour)/i.exec(text);
+  if (m) { const h = Number(m[1]); return h >= 0 && h <= 6 && !/prior|before|ago|earlier|preced/i.test(text) ? h : null; }
+  return /initial|arrival|presentation|admission|triage|first|baseline/i.test(text) ? 0 : null;
+}
+
+/* ---- timed observations for the Over time tab, built from the facts ---- */
+function buildTemporal(p) {
+  const kept = (p.temporal?.observations || []).filter(o => !o.fromNote);
+  const assessments = p.temporal?.assessments || []; // model points stay, shown as out of date until the chart is confirmed and rescored
+  const observations = [];
+  let troponinSeen = 0;
+  factsOf(p).filter(f => f.status === 'present').forEach(f => {
+    const table = tableOf(f.field);
+    if (!['labs', 'vitals', 'ecg'].includes(table)) return;
+    const number = /^-?\d+(\.\d+)?$/.test(f.value.trim()) ? Number(f.value) : null;
+    const isTroponin = /troponin/.test(f.field);
+    if (table === 'ecg' && (f.field === 'ecg_change_chronicity' || /prior|previous|earlier|ago\b|month|year/i.test((f.observed_time || '') + ' ' + f.source_text))) return; // an old ECG is history, not a result from this encounter
+    let at = hoursOf(f.observed_time) ?? hoursOf(f.source_text);
+    let stated = at !== null;
+    if (isTroponin) { if (at === null && troponinSeen === 0) at = 0; troponinSeen++; }
+    else if (at === null) at = 0;
+    if (at === null) at = 6; // result is in the 6-hour record but the note gives no time for it
+    observations.push({id: p.id + '-' + f.id, factId: f.id, fromNote: true, timeStated: stated,
+      test: isTroponin ? 'hs-troponin' : table === 'ecg' ? 'ECG · ' + fieldLabel(f.field.replace(/^ecg_/, '')) : fieldLabel(f.field).replace(/^./, c => c.toUpperCase()),
+      value: number ?? (f.value || 'documented'), unit: f.unit || '', takenAt: at, availableAt: at,
+      kind: table === 'labs' ? 'Lab' : table === 'vitals' ? 'Vital' : 'ECG', source: 'Today’s note · ' + f.id});
+  });
+  p.temporal = {observations: [...observations, ...kept], assessments, corrections: p.temporal?.corrections || []};
+}
+function troponinObservations(p, at = 6) {
+  return (p.temporal?.observations || []).filter(o => /troponin/i.test(o.test) && typeof o.value === 'number' && o.availableAt !== null && o.availableAt <= at)
+    .sort((a, b) => (a.takenAt ?? a.availableAt) - (b.takenAt ?? b.availableAt));
+}
+
+/* ---- 1 + 2: pull the chart ---- */
+async function pullChart(p) {
+  if (busy.has(p.id)) return;
+  flowErrors.delete(p.id);
+  const step = message => { busy.set(p.id, message); if (selectedId === p.id) render(); };
+  try {
+    if (!p.noteText && p.noteUrl) {
+      step('Fetching today’s note…');
+      const r = await fetch(p.noteUrl);
+      if (!r.ok) throw new Error('Could not load the note for this patient.');
+      p.noteText = (await r.text()).split('\n').filter(line => !line.startsWith('#')).join('\n').trim();
+    }
+    if (!p.noteText) throw new Error('This patient has no note to extract from. Add one in Encounter notes.');
+    if (p.fhirId) {
+      step('Fetching past records from the chart (FHIR)…');
+      try { p.history = await api('/chart/history?patient_id=' + encodeURIComponent(p.fhirId)); }
+      catch (e) { p.history = null; p.historyError = e.message; }
+    }
+    step('Extracting facts from the note with Cohere…');
+    const d = await api('/extract', {note_text: p.noteText});
+    applyExtraction(p, d.extraction, d.model_input, d.mapping_notes);
+    toast(`${d.extraction.facts.length} facts extracted and quote-checked. Review them, then confirm the chart.`);
+  } catch (e) {
+    flowErrors.set(p.id, e.message);
+  } finally {
+    busy.delete(p.id); persist(); if (selectedId === p.id) render();
+  }
+}
+function applyExtraction(p, extraction, modelInput, mappingNotes) {
+  p.extraction = {facts: extraction.facts, rejected: extraction.rejected || p.extraction?.rejected || []};
+  p.proposedInput = modelInput; p.input = structuredClone(modelInput); p.mappingNotes = mappingNotes || [];
+  p.revision++; p.confirmed = false; p.completed = false;
+  buildTemporal(p);
+}
+
+/* A new note is merged into the existing facts by POST /update; nothing is re-extracted from scratch. */
+async function updateChartFromNote(p, noteText) {
+  if (!p.extraction) return;
+  busy.set(p.id, 'Updating the chart from the new note…'); render();
+  try {
+    const d = await api('/update', {facts: p.extraction.facts, new_note: noteText});
+    p.lastUpdate = {added: d.update.added, changed: d.update.changed, at: new Date().toISOString()};
+    applyExtraction(p, {facts: d.update.facts}, d.model_input, d.mapping_notes);
+    toast(`Chart updated: ${d.update.added.length} added, ${d.update.changed.length} changed. Confirm the chart to rescore.`);
+  } catch (e) {
+    flowErrors.set(p.id, 'The note was saved, but the chart could not be updated from it: ' + e.message);
+  } finally {
+    busy.delete(p.id); persist(); render();
+  }
+}
+
+/* ---- 5: score ---- */
+const FEATURE_LABELS = {age: 'Age', male: 'Male sex', cm_count: 'Number of comorbidities', cm_ckd: 'Chronic kidney disease', cm_heart_failure: 'Heart failure',
+  hx_ischemic_heart_disease: 'Prior ischemic heart disease', trop_measured: 'Troponin measured', trop_repeated: 'Troponin repeated', trop_log_max: 'Peak troponin',
+  trop_abs_log_change: 'Troponin change', ecg_done: 'ECG done', ecg_st_elevation: 'ST elevation', ecg_st_depression: 'ST depression', ecg_t_inverted: 'T-wave inversion',
+  ecg_q_pathological: 'Pathological Q waves', sx_chest_discomfort: 'Chest discomfort', sx_radiation: 'Radiating pain', sx_sweating: 'Sweating',
+  sx_cough_fever: 'Cough or fever', resp_rate_first: 'First respiratory rate'};
+const TROPONIN_FEATURES = ['trop_measured', 'trop_repeated', 'trop_log_max', 'trop_abs_log_change'];
+/* Troponin is one clinical finding spread over four model terms; they are shown as one driver. */
+function groupedDrivers(resp) {
+  const rows = [], trop = {label: 'Troponin (level and change)', log_odds: 0, n: 0};
+  (resp?.contributions || []).forEach(c => {
+    if (TROPONIN_FEATURES.includes(c.feature)) { trop.log_odds += c.log_odds; trop.n++; }
+    else rows.push({label: FEATURE_LABELS[c.feature] || c.feature, log_odds: c.log_odds, imputed: (resp.imputed || []).includes(c.feature)});
+  });
+  if (trop.n) rows.push(trop);
+  return rows.sort((a, b) => Math.abs(b.log_odds) - Math.abs(a.log_odds));
+}
+async function runPredictions(p) {
+  if (!p.input) return;
+  busy.set(p.id, 'Scoring the confirmed chart…'); render();
+  flowErrors.delete(p.id);
+  try {
+    const all = troponinObservations(p);
+    let times = [...new Set(all.map(o => o.availableAt))].sort((a, b) => a - b);
+    if (!times.length || times[0] > 0) times = [0, ...times];
+    const model = [];
+    let last = null;
+    for (const at of times) {
+      const known = troponinObservations(p, at);
+      const resp = await api('/predict', {...p.input, troponin_ng_l: known.map(o => o.value)});
+      last = resp;
+      if (resp.model_status !== 'ready') break;
+      const top = groupedDrivers(resp).slice(0, 3).map(d => d.label + (d.log_odds > 0 ? ' ↑' : ' ↓')).join(', ');
+      model.push({id: p.id + '-model-' + at, at, origin: 'model', probability: resp.probability, interval: resp.interval, prevalence: resp.prevalence,
+        reason: (known.length ? 'Troponin available: ' + known.map(o => numberLabel(o.value)).join(' → ') + ' ng/L. ' : 'No troponin result available yet. ') + 'Largest contributions: ' + top + '.',
+        evidenceIds: known.map(o => o.id), evidenceSnapshots: known.map(o => structuredClone(o)), inputKey: temporalFingerprint(p, at), revision: p.revision});
+    }
+    p.temporal.assessments = [...p.temporal.assessments.filter(a => a.origin === 'clinician'), ...model];
+    p.prediction = last; p.predictedRevision = p.revision; p.predictedAt = new Date().toISOString();
+  } catch (e) {
+    flowErrors.set(p.id, e.message);
+  } finally {
+    busy.delete(p.id); persist(); render();
+  }
+}
+const modelAssessments = p => (p.temporal?.assessments || []).filter(a => a.origin === 'model').sort((a, b) => a.at - b.at);
+const latestModelAssessment = p => modelAssessments(p).at(-1) || null;
+/* A model point has no stored category: it is read from the current settings every time. */
+function assessmentCategory(a) { return !a ? 'unassessed' : a.origin === 'model' ? categoryFor(a.probability, a.prevalence) || 'unassessed' : a.category; }
+function patientCategory(p) { return assessmentCategory(latestModelAssessment(p)); }
+const scoreIsCurrent = p => p.confirmed && p.predictedRevision === p.revision && p.prediction?.model_status === 'ready';
+
+/* ---- page ---- */
+function noteSources(p) {
+  return [{title: 'Today’s note', text: p.noteText || ''}, ...p.notes.filter(n => n.type !== 'Chart correction').map((n, i) => ({title: n.type + ' ' + (i + 1), text: n.text}))];
+}
+function sourceMarkup(p) {
+  const fact = factsOf(p).find(f => f.id === chartSelection.get(p.id));
+  return noteSources(p).map(src => {
+    const i = fact ? src.text.indexOf(fact.source_text) : -1;
+    const body = i < 0 ? escapeHtml(src.text) : escapeHtml(src.text.slice(0, i)) + '<mark id="sourceMark">' + escapeHtml(fact.source_text) + '</mark>' + escapeHtml(src.text.slice(i + fact.source_text.length));
+    return `<p class="section-label">${escapeHtml(src.title.toUpperCase())}</p><div class="source-text">${body || '<span class="muted">No note text.</span>'}</div>`;
+  }).join('');
+}
+function factRow(f, table, selected) {
+  const first = table.key === 'ecg' ? (ECG_COLUMN[f.field] || 'not in ecg.csv') + ' · ' + fieldLabel(f.field.replace(/^ecg_/, '')) : fieldLabel(f.field);
+  return `<tr class="fact-row ${selected ? 'selected' : ''}" data-fact="${escapeHtml(f.id)}" tabindex="0"><td>${escapeHtml(first)}</td><td><strong>${escapeHtml(f.value || '—')}</strong>${f.unit ? ' ' + escapeHtml(f.unit) : ''}</td><td><span class="status-chip ${f.status}">${f.status}</span></td>${table.time ? `<td>${escapeHtml(f.observed_time || 'not stated')}</td>` : ''}<td><span class="fact-id">${escapeHtml(f.id)}</span></td></tr>`;
+}
+function tablesMarkup(p) {
+  const groups = chartTables(p), selected = chartSelection.get(p.id);
+  return TABLES.map(t => {
+    const rows = groups[t.key];
+    if (!rows.length && t.key === 'other') return '';
+    return `<section class="panel"><div class="panel-head"><div><h2>${t.title}</h2><p><code>${t.file}</code> · feeds: ${t.feeds}</p></div><span class="pill">${rows.length}</span></div>${rows.length ? `<div class="table-wrap"><table class="chart-table schema-table"><thead><tr><th>${t.first}</th><th>value · unit</th><th>status</th>${t.time ? `<th>${t.time}</th>` : ''}<th>source</th></tr></thead><tbody>${rows.map(f => factRow(f, t, f.id === selected)).join('')}</tbody></table></div>` : '<div class="card-body muted" style="font-size:12px">Nothing documented in the note.</div>'}</section>`;
+  }).join('');
+}
+function historyMarkup(p) {
+  if (!p.fhirId) return '<section class="panel"><div class="panel-head"><div><h2>Past records</h2><p>No chart identifier for this patient</p></div></div><div class="card-body muted" style="font-size:12px">Past records are fetched by FHIR patient id. None was entered at intake.</div></section>';
+  const h = p.history;
+  if (!h) return `<section class="panel"><div class="panel-head"><div><h2>Past records</h2><p>FHIR patient <code>${escapeHtml(p.fhirId)}</code></p></div></div><div class="card-body muted" style="font-size:12px">${p.historyError ? 'Could not be fetched: ' + escapeHtml(p.historyError) : 'Not fetched yet.'}</div></section>`;
+  const kinds = {condition: 'Problem list', lab: 'Past labs', ecg: 'Past ECG', report: 'Reports', encounter: 'Past visits'};
+  return `<section class="panel"><div class="panel-head"><div><h2>Past records</h2><p>FHIR patient <code>${escapeHtml(h.patient_id)}</code> · via ${h.transport === 'mcp' ? 'chart MCP server' : 'local store'}${h.fictional ? ' · invented demo records' : ''}</p></div><span class="pill">Context only</span></div><div class="card-body"><p class="tool-hint" style="margin-top:0">Past records are shown for comparison. They are never a model input.</p>${Object.entries(kinds).map(([kind, title]) => { const items = h.items.filter(i => i.kind === kind); return items.length ? `<p class="section-label">${title.toUpperCase()}</p>` + items.map(i => `<div class="data-row"><span>${escapeHtml(i.label)}${i.date ? `<small class="history-date">${escapeHtml(i.date)}${i.date_meaning ? ' · ' + escapeHtml(i.date_meaning) : ''}</small>` : ''}</span><strong>${i.value !== null && i.value !== undefined ? numberLabel(i.value) + ' ' + escapeHtml(i.unit) : escapeHtml(i.text || '')}<small class="history-date">${escapeHtml(i.source)}</small></strong></div>`).join('') : ''; }).join('')}${(h.warnings || []).map(w => `<p class="time-alert">${escapeHtml(w)}</p>`).join('')}</div></section>`;
+}
+function inputFormMarkup(p) {
+  const x = p.input, trop = troponinObservations(p), e = x.ecg, check = (name, on, label) => `<label class="check"><input type="checkbox" name="${name}" ${on ? 'checked' : ''}><span>${label}</span></label>`;
+  return `<section class="panel"><div class="panel-head"><div><h2>Model input</h2><p>Proposed from the facts above. This is exactly what is scored.</p></div><span class="badge ${p.confirmed ? 'low' : 'neutral'}">${p.confirmed ? 'Confirmed' : 'Unconfirmed'}</span></div><form id="inputForm" class="field-editor">
+  ${(p.mappingNotes || []).length ? `<details><summary>How the facts were mapped (${p.mappingNotes.length})</summary><div class="details-body">${p.mappingNotes.map(n => escapeHtml(n)).join('<br>')}</div></details>` : ''}
+  <div class="form-grid"><label>Age (years)<input name="age" type="number" min="0" max="120" step="1" value="${x.age ?? ''}" placeholder="unknown"></label><label>Sex<select name="sex"><option value="" ${!x.sex ? 'selected' : ''}>Unknown</option><option value="M" ${x.sex === 'M' ? 'selected' : ''}>M</option><option value="F" ${x.sex === 'F' ? 'selected' : ''}>F</option></select></label></div>
+  <p class="section-label">TROPONIN (ng/L, IN COLLECTION ORDER)</p><p class="input-readout">${trop.length ? trop.map(o => `${numberLabel(o.value)} <small>${hourLabel(o.takenAt)}${o.fromNote && !o.timeStated ? ' · time not stated' : ''}</small>`).join(' → ') : 'Not measured'}</p><p class="tool-hint">Troponin results and their times are edited on the Over time tab.</p>
+  <p class="section-label">COMORBIDITIES (THE 14 CATEGORIES IN THE TRAINING DATA)</p><div class="check-grid">${COMORBIDITIES.map((c, i) => check('cm-' + i, x.comorbidities.includes(c), escapeHtml(c))).join('')}</div>
+  ${check('ihd', x.prior_ischemic_heart_disease, 'Prior ischemic heart disease (MI, stent, PCI, CABG, CAD)')}
+  <p class="section-label">ECG</p>${check('ecgDone', !!e, 'ECG done in the first 6 hours')}<div class="check-grid">${check('st_elevation', e?.st_elevation, 'ST elevation')}${check('st_depression', e?.st_depression, 'ST depression')}${check('t_inverted', e?.t_inverted, 'T-wave inversion')}${check('q_pathological', e?.q_pathological, 'Pathological Q waves')}</div>
+  <p class="section-label">SYMPTOMS</p><div class="check-grid">${check('chest_discomfort', x.symptoms.chest_discomfort, 'Chest discomfort')}${check('radiation', x.symptoms.radiation, 'Radiating pain')}${check('sweating', x.symptoms.sweating, 'Sweating')}${check('cough_or_fever', x.symptoms.cough_or_fever, 'Cough or fever')}</div>
+  <label>First respiratory rate (breaths/min)<input name="resp" type="number" min="0" max="80" step="1" value="${x.resp_rate_first ?? ''}" placeholder="unknown · the model uses the training median"></label>
+  <p class="muted" style="font-size:11px">Unknown values are filled with the training median by the model and are listed with the estimate.</p>
+  <button class="button primary">${p.confirmed ? 'Save changes & rescore' : 'Confirm chart & score'}</button></form></section>`;
+}
+function readInputForm(form) {
+  const d = new FormData(form), on = name => d.get(name) === 'on', num = name => d.get(name) === '' ? null : Number(d.get(name));
+  return {age: num('age'), sex: d.get('sex') || null, comorbidities: COMORBIDITIES.filter((c, i) => on('cm-' + i)), prior_ischemic_heart_disease: on('ihd'),
+    troponin_ng_l: [], ecg: on('ecgDone') ? {st_elevation: on('st_elevation'), st_depression: on('st_depression'), t_inverted: on('t_inverted'), q_pathological: on('q_pathological')} : null,
+    symptoms: {chest_discomfort: on('chest_discomfort'), radiation: on('radiation'), sweating: on('sweating'), cough_or_fever: on('cough_or_fever')}, resp_rate_first: num('resp')};
+}
+function flowBanner(p) {
+  const error = flowErrors.get(p.id);
+  return (busy.has(p.id) ? `<div class="notice working"><span class="spinner" aria-hidden="true"></span><p>${escapeHtml(busy.get(p.id))}</p></div>` : '') + (error ? `<div class="warning-box">${escapeHtml(error)}</div>` : '');
+}
+function renderChart(p) {
+  const host = $('#patientContent');
+  if (!p.extraction) {
+    host.innerHTML = `${flowBanner(p)}<div class="chart-grid"><div class="stack"><section class="panel"><div class="panel-head"><div><h2>Start from the chart</h2><p>Nothing is scored until the chart has been pulled and confirmed.</p></div></div><div class="card-body"><ol class="flow-steps"><li><strong>Past records</strong> are fetched from the hospital chart as FHIR resources${p.fhirId ? ` for patient <code>${escapeHtml(p.fhirId)}</code>` : ' (no FHIR id for this patient, so this step is skipped)'}. They are context, not model inputs.</li><li><strong>Today’s note</strong> is read by Cohere into individual facts. Each fact must quote the note word for word or it is rejected.</li><li><strong>You confirm</strong> the facts and the proposed model input.</li><li><strong>The model scores</strong> the confirmed input.</li></ol><button class="button primary" id="pullChart" ${busy.has(p.id) ? 'disabled' : ''}>Pull chart & extract facts</button></div></section></div><div class="stack"><section class="panel"><div class="panel-head"><div><h2>Today’s note</h2><p>${escapeHtml(p.source)}</p></div></div><div class="card-body"><div class="source-text">${p.noteText ? escapeHtml(p.noteText) : '<span class="muted">Loaded when the chart is pulled.</span>'}</div></div></section></div></div>`;
+    $('#pullChart').onclick = () => pullChart(p);
+    return;
+  }
+  const rejected = p.extraction.rejected || [], u = p.lastUpdate;
+  host.innerHTML = `${flowBanner(p)}${u && (u.added.length || u.changed.length) ? `<div class="notice"><span class="notice-icon">i</span><p><strong>Last note update:</strong> ${u.added.map(f => 'added ' + escapeHtml(fieldLabel(f.field)) + (f.value ? ' ' + escapeHtml(f.value) : '')).concat(u.changed.map(c => escapeHtml(fieldLabel(c.after.field)) + ': ' + escapeHtml(c.before.value || c.before.status) + ' → ' + escapeHtml(c.after.value || c.after.status))).join(' · ')}</p></div>` : ''}
+  <div class="chart-grid"><div class="stack">${tablesMarkup(p)}${rejected.length ? `<section class="panel"><div class="panel-head"><div><h2>Rejected by the quote check</h2><p>Drafted by Cohere but not kept</p></div><span class="pill">${rejected.length}</span></div><div class="card-body">${rejected.map(r => `<div class="data-row"><span>${escapeHtml(fieldLabel(r.draft.field))} ${escapeHtml(r.draft.value)}</span><strong>${escapeHtml(r.reasons.join('; '))}</strong></div>`).join('')}</div></section>` : ''}</div>
+  <div class="stack"><section class="panel sticky-source"><div class="panel-head"><div><h2>Source</h2><p>Select a fact to see the words it came from.</p></div><button class="text-button" id="repull" ${busy.has(p.id) ? 'disabled' : ''}>Extract again</button></div><div class="card-body source-scroll" id="sourceBody">${sourceMarkup(p)}</div></section>${inputFormMarkup(p)}${historyMarkup(p)}</div></div>`;
+  const select = id => { chartSelection.set(p.id, id); document.querySelectorAll('.fact-row').forEach(r => r.classList.toggle('selected', r.dataset.fact === id)); $('#sourceBody').innerHTML = sourceMarkup(p); const mark = $('#sourceMark'); if (mark) mark.scrollIntoView({block: 'center', behavior: 'smooth'}); else toast('This fact’s quote is not in the notes shown: “' + (factsOf(p).find(f => f.id === id)?.source_text || '') + '”'); };
+  document.querySelectorAll('.fact-row').forEach(r => { r.onclick = () => select(r.dataset.fact); r.onkeydown = e => { if (e.key === 'Enter') select(r.dataset.fact); }; });
+  $('#repull').onclick = () => { if (window.confirm('Extract again from today’s note? Your edits to the model input and later note updates will be replaced.')) pullChart(p); };
+  $('#inputForm').onsubmit = e => {
+    e.preventDefault();
+    const next = readInputForm(e.target), strip = x => JSON.stringify({...x, troponin_ng_l: []});
+    if (strip(next) !== strip(p.input)) { p.revision++; p.completed = false; p.notes.push({type: 'Chart correction', text: 'Model input edited by the clinician before scoring.', revision: p.revision, time: new Date().toISOString()}); }
+    p.input = next; p.confirmed = true; persist();
+    runPredictions(p).then(() => { if (!flowErrors.has(p.id)) toast(p.prediction?.model_status === 'ready' ? 'Chart confirmed and scored.' : 'Chart confirmed. The model file is not loaded, so there is no estimate yet.'); });
+  };
+}

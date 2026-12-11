@@ -1,0 +1,29 @@
+/* Styles for the chart flow, model output and settings added on top of the ui-v3 workspace. */
+code{font-family:ui-monospace,Menlo,monospace;font-size:.92em;background:#f0f3ef;padding:1px 5px;border-radius:4px}
+.schema-table th{font-family:ui-monospace,Menlo,monospace;text-transform:none;letter-spacing:0}
+.fact-row{cursor:pointer}.fact-row:hover td{background:#f6f9f5}.fact-row.selected td{background:var(--tint)}
+.fact-row:focus-visible{outline:2px solid var(--brand);outline-offset:-2px}
+.fact-id{font-family:ui-monospace,Menlo,monospace;font-size:10px;color:var(--muted)}
+.status-chip{font-size:10px;padding:2px 7px;border-radius:99px;background:#f0f3ef;color:#5d6b67}
+.status-chip.present{background:var(--low-bg);color:var(--low)}.status-chip.absent{background:var(--high-bg);color:var(--high)}
+.source-text{white-space:pre-wrap;font-size:12px;line-height:1.6;color:var(--ink)}
+.source-text mark{background:#ffe9a8;border-radius:3px;padding:1px 0}
+.source-scroll{max-height:340px;overflow:auto}
+.flow-steps{margin:0 0 18px;padding-left:18px;font-size:12px;line-height:1.7}
+.notice.working{align-items:center}
+.spinner{width:14px;height:14px;border:2px solid var(--line);border-top-color:var(--brand);border-radius:50%;animation:spin .8s linear infinite;flex:none}
+@keyframes spin{to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){.spinner{animation:none}}
+.check{display:flex!important;flex-direction:row!important;gap:8px;align-items:flex-start;font-size:12px;font-weight:400}
+.check input{width:auto!important;margin-top:2px;flex:none}
+.check-grid{display:grid;grid-template-columns:1fr 1fr;gap:6px 14px}
+@media(max-width:750px){.check-grid{grid-template-columns:1fr}}
+.input-readout{font-size:13px;font-weight:550;margin:0}.input-readout small{font-weight:400;color:var(--muted)}
+.history-date{display:block;font-size:10px;font-weight:400;color:var(--muted)}
+.risk-relative{font-size:12px;color:var(--muted);margin:4px 0 12px}.risk-relative strong{color:var(--ink);font-size:14px}
+.risk-value.unassessed{font-size:20px;color:var(--muted)}
+.driver{display:grid;grid-template-columns:minmax(0,1.3fr) 1fr 48px;gap:10px;align-items:center;font-size:12px;padding:6px 0}
+.driver small{color:var(--muted);font-size:10px}
+.driver-bar{height:8px;background:#f0f3ef;border-radius:99px;overflow:hidden}.driver-bar i{display:block;height:100%;border-radius:99px}
+.driver-bar i.up,.driver b.up{background:var(--high)}.driver-bar i.down{background:var(--low)}
+.driver b{font-size:10px;font-weight:550;background:none!important}.driver b.up{color:var(--high)}.driver b.down{color:var(--low)}
