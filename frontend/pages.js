@@ -13,13 +13,28 @@ function snapshotFacts(p) {
   return [['Age · sex', (x.age ?? 'Unknown') + (x.age !== null ? ' y' : '') + ' · ' + (x.sex || 'unknown')], ['Troponin (ng/L)', trop.length ? trop.map(o => numberLabel(o.value)).join(' → ') : 'Not measured'],
     ['ECG', ecg], ['Symptoms', sx], ['Comorbidities', x.comorbidities.join(', ') || 'None of the 14 categories'], ['First respiratory rate', x.resp_rate_first === null ? 'Unknown' : x.resp_rate_first + ' /min']];
 }
+/* Summary: the estimate, why, what it rests on, and the one thing to do next. Nothing else. */
 function renderSummary(p) {
-  const entries = snapshotFacts(p), observations = (p.temporal?.observations || []).filter(o => o.availableAt !== null).sort((a, b) => a.availableAt - b.availableAt);
-  $('#patientContent').innerHTML = `${flowBanner(p)}<div class="workspace-grid"><div class="stack"><section class="panel"><div class="panel-head"><div><h2>Clinical snapshot</h2><p>${p.confirmed ? 'The confirmed model input' : p.extraction ? 'Proposed from the note · not yet confirmed' : 'Chart not pulled yet'}</p></div><button class="text-button" data-go="chart">${p.extraction ? 'View chart & sources →' : 'Pull chart →'}</button></div><div class="card-body"><p class="reason">${escapeHtml(p.reason)}</p>${entries.length ? `<div class="facts-grid">${entries.map(([label, value]) => `<div class="fact"><span>${escapeHtml(label)}</span><strong>${escapeHtml(value)}</strong><small>${p.confirmed ? 'Confirmed' : 'Unconfirmed'}</small></div>`).join('')}</div>` : '<p class="muted" style="font-size:12px">Open Chart to fetch past records and extract today’s note. Nothing about this patient is assumed before that.</p>'}</div></section>
-  <section class="panel"><div class="panel-head"><h2>Encounter timeline</h2><span class="pill">Source-linked record</span></div><div class="timeline"><div class="timeline-item"><span class="timeline-time">0 h</span><span class="timeline-dot"></span><div><h3>Presentation</h3><p>${escapeHtml(p.reason)}</p></div></div>${observations.filter(o => o.kind === 'Lab').map(o => `<div class="timeline-item"><span class="timeline-time">${hourLabel(o.takenAt)}</span><span class="timeline-dot"></span><div><h3>${escapeHtml(o.test)} · ${observedValue(o)}</h3><p>${escapeHtml(observationOrigin(o))} · ${escapeHtml(o.source)}</p></div></div>`).join('')}${p.notes.map((n, i) => `<div class="timeline-item"><span class="timeline-time">Note ${i + 1}</span><span class="timeline-dot"></span><div><h3>${escapeHtml(n.type)}</h3><p>${escapeHtml(n.text.slice(0, 125))}${n.text.length > 125 ? '…' : ''}</p></div></div>`).join('')}</div></section></div><div class="stack">${riskCard(p)}${workflow(p)}</div></div>`;
+  const list = modelAssessments(p), a = list.at(-1), before = list.at(-2), resp = p.prediction, state = riskStateText(p);
+  const next = state ? `<div class="summary-next"><div><strong>${state[0]}</strong><p>${state[1]}</p></div><button class="button primary" data-go="${state[2]}">${state[3]}</button></div>` : '';
+  if (!a) { $('#patientContent').innerHTML = `${flowBanner(p)}<div class="summary-page"><p class="summary-reason">${escapeHtml(p.reason)}</p>${next}</div>`; return; }
+  const category = assessmentCategory(a), iv = a.interval, x = p.input, trop = troponinObservations(p, a.at);
+  const drivers = groupedDrivers(resp), max = Math.max(...drivers.map(r => Math.abs(r.log_odds)), .0001), unknown = (resp?.imputed || []).map(f => FEATURE_LABELS[f] || f);
+  const e = x.ecg, s = x.symptoms;
+  const basis = [[x.age !== null && x.age + ' y', x.sex === 'M' ? 'male' : x.sex === 'F' ? 'female' : null].filter(Boolean).join(', '),
+    trop.length ? 'troponin ' + trop.map(o => numberLabel(o.value)).join(' → ') + ' ng/L' : 'no troponin result',
+    !e ? 'no ECG' : 'ECG: ' + ([e.st_elevation && 'ST elevation', e.st_depression && 'ST depression', e.t_inverted && 'T-wave inversion', e.q_pathological && 'Q waves'].filter(Boolean).join(', ') || 'no ST, T or Q changes'),
+    [s.chest_discomfort ? 'chest pain' : 'no chest pain', s.sweating && 'sweating', s.radiation && 'radiating pain', s.cough_or_fever && 'cough or fever'].filter(Boolean).join(', '),
+    x.comorbidities.concat(x.prior_ischemic_heart_disease ? ['prior heart disease'] : []).join(', ').toLowerCase()].filter(Boolean);
+  $('#patientContent').innerHTML = `${flowBanner(p)}<div class="summary-page">
+  <p class="summary-reason">${escapeHtml(p.reason)}</p>${next}
+  <section class="panel summary-estimate ${state ? 'stale' : ''}"><div><p class="eyebrow">CHANCE OF HEART ATTACK (MI) AT PRESENTATION</p><div class="summary-number ${category}">${pct(a.probability)}${category !== 'unassessed' ? `<span class="badge ${category}">${likelihoodLabels[category]}</span>` : ''}</div>
+  <p class="summary-compare"><strong>${timesAverage(a.probability, a.prevalence)}</strong> the average emergency patient (${pct(a.prevalence, 1)})${iv ? ` · likely range ${pct(iv.low)} to ${pct(iv.high)}` : ''}</p>
+  ${before ? `<p class="summary-trend">${a.probability > before.probability ? '↑ Up' : a.probability < before.probability ? '↓ Down' : 'Unchanged'} from ${pct(before.probability)} once the ${hourLabel(a.at)} troponin came back.</p>` : ''}</div></section>
+  <section class="panel"><div class="panel-head"><h2>Why</h2></div><div class="card-body">${drivers.slice(0, 4).map(r => `<div class="driver"><span>${escapeHtml(r.label)}</span><div class="driver-bar"><i class="${r.log_odds > 0 ? 'up' : 'down'}" style="width:${Math.max(3, Math.abs(r.log_odds) / max * 100)}%"></i></div><b class="${r.log_odds > 0 ? 'up' : 'down'}">${r.log_odds > 0 ? 'raises' : 'lowers'}</b></div>`).join('')}${unknown.length ? `<p class="time-alert">Not known, so a typical value was used: ${escapeHtml(unknown.join(', ').toLowerCase())}.</p>` : ''}</div></section>
+  <section class="panel"><div class="panel-head"><h2>Based on</h2><button class="text-button" data-go="chart">Check against the note →</button></div><div class="card-body"><p class="summary-basis">${basis.map(b => escapeHtml(b)).join(' · ')}</p><p class="tool-hint">An estimate from the first 6 hours of information. It supports your assessment and does not replace it.</p></div></section>
+  </div>`;
 }
-
-/* Why this estimate: the model's own contributions, with troponin shown as one finding. */
 function driversMarkup(p) {
   const resp = p.prediction, ready = resp?.model_status === 'ready' && latestModelAssessment(p);
   if (!ready) return '<section class="panel"><div class="panel-head"><div><h2>Why this estimate</h2><p>What moved the estimate, from the model itself</p></div></div><div class="card-body"><p class="tool-hint" style="margin-top:0">Available once the chart is confirmed and scored.</p></div></section>';

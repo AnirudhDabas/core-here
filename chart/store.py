@@ -13,6 +13,8 @@ from pathlib import Path
 
 DATA_DIR = Path(__file__).parent / "data"
 RESOURCE_TYPES = ("Patient", "Condition", "Encounter", "DiagnosticReport", "Observation")
+# Two ids for one person: the demo_data encounter DEMO0001 is Mr. Shah, whose records are filed under shah-demo.
+PATIENT_ALIASES = {"DEMO0001": "shah-demo"}
 
 
 @lru_cache(maxsize=1)
@@ -41,6 +43,7 @@ def read(resource_type: str, resource_id: str) -> dict:
 def search(resource_type: str, patient: str) -> dict:
     """FHIR search by patient: a searchset Bundle (empty when the patient has no such records)."""
     _check_type(resource_type)
+    patient = PATIENT_ALIASES.get(patient, patient)
     ref = f"Patient/{patient}"
     hits = [r for r in _resources() if r["resourceType"] == resource_type
             and (r["id"] == patient if resource_type == "Patient" else r.get("subject", {}).get("reference") == ref)]
