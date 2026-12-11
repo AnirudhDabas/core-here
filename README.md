@@ -75,8 +75,8 @@ uv pip install --python .venv/bin/python -r requirements.txt
 
 - **Cohere key:** put `COHERE_API_KEY=...` in `.env` at the repo root (git-ignored). Check it with `.venv/bin/python -m extraction.smoke_test`.
 - **Model:** copy the exported `mi_model.joblib` (or `mi_model.json`) into `models/`, or set `MODEL_PATH` in `.env`. Until it is there, `/predict` answers with `"model_status": "pending"` and no probability. `backend/tests/fixtures/mi_model_rounded.json` holds rounded weights for tests only.
-- **Exa key (optional):** `EXA_API_KEY=...` in `.env` turns on evidence search.
-- **Endpoints:** `GET /health`, `POST /predict`, `POST /extract`, `POST /update`, `POST /evidence/search` (Exa search on an allow-list of guideline and journal sites, reranked by Cohere), `POST /review/draft` (Cohere drafts review items that cite facts and passages). Request and response schemas are at `http://localhost:8000/docs`.
+- **CCS guideline retrieval:** In MI assessment, confirm the chart and choose **Find passages**. The backend formats a query from confirmed findings and the MI-at-presentation probability calculated for those model inputs. Missing estimates are labeled unavailable. The local collection in `backend/ccs_passages.json` contains selected passages from the four approved CCS resources. Cohere Embed v4 encodes documents once per worker and each query on demand. Cosine similarity selects candidates, then Cohere Rerank orders them. The response includes exact excerpts, stable IDs and source links. Requires the Cohere key.
+- **Endpoints:** `GET /health`, `POST /predict`, `POST /extract`, `POST /update`, `POST /evidence/search` (Cohere Embed and Rerank over the closed CCS collection), `POST /review/draft` (Cohere drafts review items that cite facts and passages). Request and response schemas are at `http://localhost:8000/docs`.
 - **Uncertainty interval:** `/predict` returns `interval` only when the model file has a `bootstrap` section (refit coefficients exported by the notebook). Without it, `interval` is null.
 - **Tests:** `.venv/bin/python -m pytest -k "not live"` runs the offline backend checks.
 

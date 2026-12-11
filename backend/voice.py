@@ -73,7 +73,7 @@ async def transcribe(request: Request) -> TranscribeResponse:
     _origin(request, request_id)
     bounded = await _bounded_form(request, request_id)
     try:
-        async with bounded.form(max_files=1, max_fields=2, max_part_size=256) as form:
+        async with bounded.form(max_files=1, max_fields=3, max_part_size=256) as form:
             try:
                 submitted_id = identifier.validate_python(form.get("request_id"))
                 turn_id = identifier.validate_python(form.get("turn_id"))
@@ -84,9 +84,13 @@ async def transcribe(request: Request) -> TranscribeResponse:
                 raise voice_error(422, "invalid_identifiers", "Request identifiers do not match.", request_id)
             request_id = submitted_id
             audio = form.get("audio")
-            if not isinstance(audio, UploadFile) or sorted(key for key, _ in form.multi_items()) != [
-                "audio", "request_id", "turn_id",
-            ]:
+            language = form.get("language", "en")
+            if not isinstance(language, str) or language not in {"en", "fr", "es"}:
+                raise voice_error(422, "unsupported_language", "Unsupported transcription language.", request_id)
+            expected = ["audio", "request_id", "turn_id"]
+            if "language" in form:
+                expected.append("language")
+            if not isinstance(audio, UploadFile) or sorted(key for key, _ in form.multi_items()) != sorted(expected):
                 raise voice_error(422, "invalid_upload", "Send one WAV, a request ID and a turn ID.", request_id)
             data = await audio.read(MAX_FILE_BYTES + 1)
             if len(data) > MAX_FILE_BYTES:
@@ -103,7 +107,7 @@ async def transcribe(request: Request) -> TranscribeResponse:
     model = _setting("COHERE_TRANSCRIBE_MODEL", TRANSCRIBE_MODEL)
     async with provider(request_id) as client:
         result = await client.audio.transcriptions.create(
-            model=model, language="en", file=("voice.wav", data, "audio/wav"),
+            model=model, language=language, file=("voice.wav", data, "audio/wav"),
         )
     text = getattr(result, "text", None)
     if not isinstance(text, str) or not text.strip():

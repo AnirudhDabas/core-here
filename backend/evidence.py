@@ -1,33 +1,17 @@
-"""On-demand evidence search: Exa finds pages on an allow-list of guideline and journal
-sites, Cohere reranks the excerpts, and Cohere drafts review items that cite them.
-
-Only a general clinical question leaves the machine. The query is built from the
-structured model input, never from the note text, and has no name, date or exact age.
-Everything returned is labelled external and not reviewed.
-"""
-
+"""Case queries and citation-checked clinical review drafts."""
 from __future__ import annotations
 
-import hashlib
 import json
 import os
 import re
-from typing import Callable, Optional
-from urllib.parse import urlparse
+from typing import Optional
 
 from extraction.config import MODEL, REPO_ROOT, _read_dotenv, get_client, response_text
 from extraction.extract import Fact, _inline_schema
 
 from pydantic import BaseModel
 
-from backend.schemas import ClinicalInput, EvidenceResponse, Passage, ReviewItem, ReviewResponse
-
-EXA_URL = "https://api.exa.ai/search"
-ALLOWED_DOMAINS = ["ccs.ca", "onlinecjc.ca", "caic-acci.org", "ahajournals.org", "acc.org", "jacc.org",
-                   "escardio.org", "academic.oup.com", "pmc.ncbi.nlm.nih.gov"]
-PAGES, CHUNK_CHARS, CHUNKS_PER_PAGE, PER_URL = 6, 900, 8, 2
-_cache: dict[tuple, EvidenceResponse] = {}
-
+from backend.schemas import ClinicalInput, Passage, ReviewItem, ReviewResponse
 
 def _setting(name: str, default: str = "") -> str:
     return os.environ.get(name) or _read_dotenv(REPO_ROOT / ".env").get(name) or default
@@ -53,109 +37,30 @@ def describe_findings(x: ClinicalInput) -> str:
     elif t:
         parts.append(f"single high-sensitivity troponin {t[0]:g} ng/L")
     else:
-        parts.append("troponin not measured")
+        parts.append("troponin unavailable")
     parts += [c.lower() for c in x.comorbidities]
     if x.prior_ischemic_heart_disease:
         parts.append("prior ischemic heart disease")
     if x.ecg is None:
-        parts.append("no ECG")
+        parts.append("ECG unavailable")
     else:
         e = x.ecg
         parts += [n for n, on in (("ST elevation", e.st_elevation), ("ST depression", e.st_depression),
                                   ("T-wave inversion", e.t_inverted), ("pathological Q waves", e.q_pathological)) if on]
-        if not e.st_elevation:
+        if "st_elevation" in e.model_fields_set and not e.st_elevation:
             parts.append("no ST elevation")
-    parts.append("chest discomfort" if x.symptoms.chest_discomfort else "no chest pain")
+    if "chest_discomfort" in x.symptoms.model_fields_set:
+        parts.append("chest discomfort" if x.symptoms.chest_discomfort else "no chest pain")
     if x.symptoms.sweating:
         parts.append("diaphoresis")
+    if x.resp_rate_first is not None:
+        parts.append(f"respiratory rate {x.resp_rate_first:g}/min")
     return ", ".join(parts)
 
 
 def build_query(question: str, x: Optional[ClinicalInput]) -> str:
     question = re.sub(r"\s+", " ", question).strip()
     return f"{question} Patient findings: {describe_findings(x)}." if x else question
-
-
-# --------------------------------------------------------------------------- search + rerank
-
-def exa_request(query: str) -> dict:
-    return {"query": query, "numResults": PAGES, "includeDomains": ALLOWED_DOMAINS,
-            "contents": {"text": {"maxCharacters": CHUNK_CHARS * CHUNKS_PER_PAGE}}}
-
-
-def _exa_search(query: str) -> list[dict]:
-    import httpx
-
-    r = httpx.post(EXA_URL, headers={"x-api-key": _setting("EXA_API_KEY")}, timeout=40,
-                   json=exa_request(query))
-    r.raise_for_status()
-    return r.json().get("results", [])
-
-
-def _allowed(url: str) -> bool:
-    parsed = urlparse(url)
-    host = (parsed.hostname or "").lower()
-    return parsed.scheme in {"https", "http"} and any(
-        host == d or host.endswith("." + d) for d in ALLOWED_DOMAINS
-    )
-
-
-def _chunks(text: str) -> list[str]:
-    """Split page text into excerpts of about CHUNK_CHARS at sentence ends."""
-    sentences = re.split(r"(?<=[.!?])\s+", re.sub(r"\s+", " ", text).strip())
-    out, cur = [], ""
-    for s in sentences:
-        if cur and len(cur) + len(s) > CHUNK_CHARS:
-            out.append(cur)
-            cur = ""
-        cur = f"{cur} {s}".strip()
-    if len(cur) > 80:
-        out.append(cur)
-    return out[:CHUNKS_PER_PAGE]
-
-
-def passage_candidates(pages: list[dict]) -> tuple[list[dict], list[str]]:
-    warnings, candidates = [], []
-    for page in pages:
-        url = page.get("url", "")
-        if not _allowed(url):
-            warnings.append(f"dropped a result outside the allowed sites: {urlparse(url).hostname}")
-            continue
-        for chunk in _chunks(page.get("text") or ""):
-            candidates.append({"url": url, "title": page.get("title") or url, "text": chunk,
-                               "published_date": (page.get("publishedDate") or "")[:10] or None})
-    return candidates, warnings
-
-
-def ranked_passages(ranked, candidates: list[dict], top_n: int) -> list[Passage]:
-    passages, per_url = [], {}
-    for r in ranked.results:
-        c = candidates[r.index]
-        if per_url.get(c["url"], 0) >= PER_URL:
-            continue
-        per_url[c["url"]] = per_url.get(c["url"], 0) + 1
-        pid = "p-" + hashlib.sha1((c["url"] + c["text"]).encode()).hexdigest()[:8]
-        passages.append(Passage(id=pid, publisher=urlparse(c["url"]).hostname or "", relevance=round(r.relevance_score, 4), **c))
-        if len(passages) == top_n:
-            break
-    return passages
-
-
-def search(question: str, x: Optional[ClinicalInput] = None, top_n: int = 5,
-           exa: Optional[Callable[[str], list[dict]]] = None, client=None) -> EvidenceResponse:
-    query = build_query(question, x)
-    key = (query, top_n)
-    if exa is None and client is None and key in _cache:
-        return _cache[key]
-    candidates, warnings = passage_candidates((exa or _exa_search)(query))
-    if not candidates:
-        return EvidenceResponse(query=query, passages=[], warnings=warnings + ["no usable passages found"])
-    ranked = (client or get_client()).rerank(model=rerank_model(), query=query,
-                                            documents=[c["text"] for c in candidates], top_n=len(candidates))
-    result = EvidenceResponse(query=query, passages=ranked_passages(ranked, candidates, top_n), warnings=warnings)
-    if exa is None and client is None:
-        _cache[key] = result
-    return result
 
 
 # --------------------------------------------------------------------------- review items

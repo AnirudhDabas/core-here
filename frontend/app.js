@@ -10,6 +10,14 @@ try {const saved=JSON.parse(localStorage.getItem(storageKey)); if(saved?.version
 CASES.filter(c=>!patients.some(p=>p.id===c.id)).forEach(c=>patients.push(newPatient({...c,arrivedAt:new Date(Date.now()-(c.arrivedMinutesAgo??60)*60000).toISOString()})));
 patients.forEach(p=>{const c=CASES.find(x=>x.id===p.id);if(c){p.name=c.name;p.initials=c.initials;}});
 patients.forEach(p=>{if(!p.arrivedAt){const c=CASES.find(x=>x.id===p.id);p.arrivedAt=new Date(Date.now()-(c?.arrivedMinutesAgo??60)*60000).toISOString();}});
+for (const patient of patients) {
+  for (const note of patient.notes || []) {
+    if (note.type === 'Encounter note') note.type = 'Session note';
+    for (const edit of note.editHistory || []) {
+      if (edit.type === 'Encounter note') edit.type = 'Session note';
+    }
+  }
+}
 let selectedId=null,view='patients',activeTab='summary',query='',filter='all',drafts={},toastTimer;
 let workspaceModelStatus = 'checking';
 function persist(){try{localStorage.setItem(storageKey,JSON.stringify({version:2,patients}));}catch{storageAvailable=false;toast('Browser storage unavailable. Changes will last for this session only.');}}
@@ -26,9 +34,9 @@ function sidebar(){
  $('#patientsNav').classList.toggle('active',view==='patients'&&!selectedId);$('#settingsNav').classList.toggle('active',view==='settings');
  $('#recentPatients').querySelectorAll('[data-patient]').forEach(b=>b.onclick=()=>openPatient(b.dataset.patient));
 }
-function openPatient(id){markSeen(current());view='patients';recentIds=[id,...recentIds.filter(x=>x!==id)];selectedId=id;activeTab=patients.find(p=>p.id===id)?.extraction?'summary':'chart';render();window.scrollTo(0,0);}
-function showPatients(){markSeen(current());view='patients';selectedId=null;render();}
-function showSettings(){markSeen(current());view='settings';selectedId=null;render();}
+function openPatient(id){stopClinicianTools();markSeen(current());view='patients';recentIds=[id,...recentIds.filter(x=>x!==id)];selectedId=id;activeTab=patients.find(p=>p.id===id)?.extraction?'summary':'chart';render();window.scrollTo(0,0);}
+function showPatients(){stopClinicianTools();markSeen(current());view='patients';selectedId=null;render();}
+function showSettings(){stopClinicianTools();markSeen(current());view='settings';selectedId=null;render();}
 function setTab(tab) {
   if (tab === activeTab) return;
   const previous = $('.tabs .tab.active');
@@ -37,6 +45,7 @@ function setTab(tab) {
   const animate = before && !matchMedia('(prefers-reduced-motion: reduce)').matches;
   const transform = animate ? getComputedStyle(previous, '::before').transform : 'none';
   const offset = transform === 'none' ? null : new DOMMatrixReadOnly(transform);
+  stopClinicianTools();
   activeTab = tab;
   render();
   const next = $('.tabs .tab.active');
@@ -54,7 +63,7 @@ function setTab(tab) {
   next.classList.add('tab-arriving');
   $('#patientContent').classList.add('panel-arriving');
 }
-function render(){sidebar(); if(!selectedId)syncWorkspaceVoice(null); if(view==='settings'){renderSettings();return;} if(!selectedId){$('#breadcrumb').innerHTML='Workspace <span>/</span> My patients';renderRoster();}else{const p=current();if(!p){showPatients();return;}markSeen(p);$('#breadcrumb').innerHTML=`My patients <span>/</span> ${escapeHtml(p.name)}`;renderPatient(p);}}
+function render(){closeConversationInput();cleanupToolUrls();sidebar(); if(!selectedId)syncWorkspaceVoice(null); if(view==='settings'){renderSettings();return;} if(!selectedId){$('#breadcrumb').innerHTML='Workspace <span>/</span> My patients';renderRoster();}else{const p=current();if(!p){showPatients();return;}markSeen(p);$('#breadcrumb').innerHTML=`My patients <span>/</span> ${escapeHtml(p.name)}`;renderPatient(p);}}
 function renderRoster(){
  $('#main').innerHTML=`<div class="board-head"><div><h1>My patients</h1><p class="board-sub" id="boardSub"></p></div><div class="board-actions"><button class="button small spark" id="handoffBtn" title="Cohere drafts a cited shift handoff from the board">✦ Handoff summary</button><button class="button small" id="pullAll" title="Extract every chart that has not been pulled yet">⇣ Pull all charts</button><button class="button small" id="advanceClock" title="Demo: move the clock forward 30 minutes">◷ +30 min</button><button class="button primary small" id="addPatient"><span class="plus" aria-hidden="true">+</span>Add patient</button></div></div>
  <div class="kpis" role="group" aria-label="Filter patients" id="kpis"></div>
@@ -91,8 +100,8 @@ function renderRows(){
 }
 function renderPatient(p){
  ensureTemporal(p);
- $('#main').innerHTML=`<button class="text-button back" id="backPatients">← My patients</button><div class="patient-header"><div class="patient-identity"><span class="mini-avatar">${escapeHtml(p.initials)}</span><div><p class="eyebrow">PATIENT WORKSPACE</p><h1>${escapeHtml(p.name)}</h1><div class="identity-meta"><span>${escapeHtml(ageSex(p))}</span><span>${escapeHtml(p.id)}</span><span>${escapeHtml(p.bed)}</span></div></div></div><div class="patient-actions">${careStatusMarkup(p,elapsedHours(p),{compact:true})}<span class="badge neutral">${reviewText(p)}</span><button class="button" id="openPhysicianVoice" aria-expanded="false" aria-controls="physicianVoice">Physician voice</button><button class="button primary" id="encounterAction">${p.completed?'Add encounter note':'Continue encounter'} <span aria-hidden="true">→</span></button></div></div>
- <nav class="tabs" aria-label="Patient workspace">${[['summary','Summary'],['chart','Chart & sources'],['overtime','Over time'],['scribe','Visit Scribe'],['encounter','Encounter notes'],['assessment','MI assessment']].map(([id,label])=>`<button class="tab ${activeTab===id?'active':''}" data-tab="${id}" aria-current="${activeTab===id?'page':'false'}">${label}</button>`).join('')}</nav><div id="physicianVoiceSlot"></div><div id="patientContent"></div>`;
+ $('#main').innerHTML=`<button class="text-button back" id="backPatients">← My patients</button><div class="patient-header"><div class="patient-identity"><span class="mini-avatar">${escapeHtml(p.initials)}</span><div><p class="eyebrow">PATIENT WORKSPACE</p><h1>${escapeHtml(p.name)}</h1><div class="identity-meta"><span>${escapeHtml(ageSex(p))}</span><span>${escapeHtml(p.id)}</span><span>${escapeHtml(p.bed)}</span></div></div></div><div class="patient-actions">${careStatusMarkup(p,elapsedHours(p),{compact:true})}<span class="badge neutral">${reviewText(p)}</span><button class="button" id="openPhysicianVoice" aria-expanded="false" aria-controls="physicianVoice">Physician voice</button><button class="button primary" id="encounterAction">${p.completed?'Add session note':'Open Notes'} <span aria-hidden="true">→</span></button></div></div>
+ <nav class="tabs" aria-label="Patient workspace">${[['summary','Summary'],['chart','Chart & sources'],['overtime','Over time'],['encounter','Notes'],['assessment','MI assessment']].map(([id,label])=>`<button class="tab ${activeTab===id?'active':''}" data-tab="${id}" aria-current="${activeTab===id?'page':'false'}">${label}</button>`).join('')}</nav><div id="physicianVoiceSlot"></div><div id="patientContent"></div>`;
  $('#backPatients').onclick=showPatients;$('#encounterAction').onclick=()=>setTab('encounter');
  const tabs = [...document.querySelectorAll('[data-tab]')];
  tabs.forEach((button, index) => {
@@ -108,14 +117,14 @@ function renderPatient(p){
      tabs[target].focus();
    };
  });
- ({summary:renderSummary,chart:renderChart,overtime:renderOverTime,encounter:renderEncounter,scribe:renderScribe,assessment:renderAssessment}[activeTab])(p);
+ ({summary:renderSummary,chart:renderChart,overtime:renderOverTime,encounter:renderEncounter,assessment:renderAssessment}[activeTab])(p);
  mountClinicianTools(p);
  mountTemporalSummary(p);
  mountCareStatus(p);
  syncWorkspaceVoice(p);
  document.querySelectorAll('[data-go]').forEach(b=>b.onclick=()=>setTab(b.dataset.go));
 }
-function workflow(p){const reviewed=p.reviewedRevision===p.revision;return `<section class="panel"><div class="panel-head"><h2>Encounter checklist</h2><span class="muted" style="font-size:10px">${[p.confirmed,p.notes.length>0,reviewed,p.completed].filter(Boolean).length} of 4</span></div><div class="workflow">${[[p.confirmed,'Pull & confirm the chart','Extract the note, check facts against their source.','chart'],[p.notes.length>0,'Document the encounter','Record findings and new information.','encounter'],[reviewed,'Review the assessment','Review the current assessment and its limitations.','assessment'],[p.completed,'Save the encounter','Keep a reviewed note in the record.','assessment']].map(([done,title,sub,tab],i)=>`<div class="workflow-item"><span class="step-circle ${done?'complete':''}">${done?'✓':i+1}</span><div><strong>${title}</strong><p>${sub}</p></div><button class="text-button" data-go="${tab}" aria-label="${title}">→</button></div>`).join('')}</div></section>`;}
+function workflow(p){const reviewed=p.reviewedRevision===p.revision;return `<section class="panel"><div class="panel-head"><h2>Encounter checklist</h2><span class="muted" style="font-size:10px">${[p.confirmed,p.notes.length>0,reviewed,p.completed].filter(Boolean).length} of 4</span></div><div class="workflow">${[[p.confirmed,'Pull & confirm the chart','Extract the note, check facts against their source.','chart'],[p.notes.length>0,'Session notes','Record findings and new information.','encounter'],[reviewed,'Review the assessment','Review the current assessment and its limitations.','assessment'],[p.completed,'Save the encounter','Keep a reviewed note in the record.','assessment']].map(([done,title,sub,tab],i)=>`<div class="workflow-item"><span class="step-circle ${done?'complete':''}">${done?'✓':i+1}</span><div><strong>${title}</strong><p>${sub}</p></div><button class="text-button" data-go="${tab}" aria-label="${title}">→</button></div>`).join('')}</div></section>`;}
 const noteEdits = new Map();
 function savedNotesMarkup(p) {
   let assigned=false;
@@ -124,8 +133,8 @@ function savedNotesMarkup(p) {
   const edit=noteEdits.get(p.id);
   return p.notes.length?p.notes.slice().reverse().map(n=>{
     const active=edit?.id===n.id;
-    return `<article class="saved-note" id="note-${escapeHtml(n.id)}"><div class="note-heading"><div><h3>${escapeHtml(n.type)}</h3><small>${new Date(n.time).toLocaleString()} · Dr. A. Rao${n.updatedAt?' · Updated '+new Date(n.updatedAt).toLocaleString():''}</small></div>${n.type!=='Chart correction'&&!active?`<button type="button" class="button small" data-edit-note="${escapeHtml(n.id)}" ${edit?'disabled':''}>Edit note</button>`:''}</div>${active?`<form id="editSavedNoteForm" class="editor saved-note-editor"><label>Note type<select id="editSavedNoteType">${[...new Set(['Encounter note','New information','Clinical assessment',n.type])].map(type=>`<option ${edit.type===type?'selected':''}>${escapeHtml(type)}</option>`).join('')}</select></label><label>Edit clinical note<textarea id="editSavedNoteText" rows="8" required maxlength="${Math.max(12000,n.text.length)}">${escapeHtml(edit.text)}</textarea></label><div class="editor-actions"><button class="button primary">Save changes</button><button type="button" class="button" id="cancelNoteEdit">Cancel</button></div><p class="tool-hint">Saving updates this note and requires renewed assessment review. Previous text is preserved.</p></form>`:`<p>${escapeHtml(n.text)}</p>`}${n.editHistory?.length?`<details class="note-history"><summary>Previous text (${n.editHistory.length})</summary>${n.editHistory.slice().reverse().map(h=>`<div class="previous-note"><small>${escapeHtml(h.type)} · Before edit on ${new Date(h.replacedAt).toLocaleString()}</small><p>${escapeHtml(h.text)}</p></div>`).join('')}</details>`:''}</article>`;
-  }).join(''):'<p class="muted" style="font-size:12px">Your encounter notes will appear here.</p>';
+    return `<article class="saved-note" id="note-${escapeHtml(n.id)}"><div class="note-heading"><div><h3>${escapeHtml(n.type)}</h3><small>${new Date(n.time).toLocaleString()} · Dr. A. Rao${n.updatedAt?' · Updated '+new Date(n.updatedAt).toLocaleString():''}</small></div>${n.type!=='Chart correction'&&!active?`<button type="button" class="button small" data-edit-note="${escapeHtml(n.id)}" ${edit?'disabled':''}>Edit note</button>`:''}</div>${active?`<form id="editSavedNoteForm" class="editor saved-note-editor"><label>Note type<select id="editSavedNoteType">${[...new Set(['Session note','New information','Clinical assessment',n.type])].map(type=>`<option ${edit.type===type?'selected':''}>${escapeHtml(type)}</option>`).join('')}</select></label><label>Edit clinical note<textarea id="editSavedNoteText" rows="8" required maxlength="${Math.max(12000,n.text.length)}">${escapeHtml(edit.text)}</textarea></label><div class="editor-actions"><button class="button primary">Save changes</button><button type="button" class="button" id="cancelNoteEdit">Cancel</button></div><p class="tool-hint">Saving updates this note and requires renewed assessment review. Previous text is preserved.</p></form>`:`<p>${escapeHtml(n.text)}</p>`}${n.editHistory?.length?`<details class="note-history"><summary>Previous text (${n.editHistory.length})</summary>${n.editHistory.slice().reverse().map(h=>`<div class="previous-note"><small>${escapeHtml(h.type)} · Before edit on ${new Date(h.replacedAt).toLocaleString()}</small><p>${escapeHtml(h.text)}</p></div>`).join('')}</details>`:''}</article>`;
+  }).join(''):'<p class="muted" style="font-size:12px">Your session notes will appear here.</p>';
 }
 function bindNoteEditing(p) {
   document.querySelectorAll('[data-edit-note]').forEach(button=>button.onclick=()=>{
@@ -156,10 +165,45 @@ function bindNoteEditing(p) {
   };
 }
 
-function renderEncounter(p){const draft=drafts[p.id]||{text:'',type:'Encounter note'};$('#patientContent').innerHTML=`<div class="workspace-grid"><div class="stack"><section class="panel"><div class="panel-head"><div><h2>Document the encounter</h2><p>Record the history, findings, and information added during care.</p></div><span class="pill">Clinician entry</span></div><form id="noteForm"><div class="card-body"><div class="editor"><label>Note type<select id="noteType">${['Encounter note','New information','Clinical assessment'].map(t=>`<option ${t===draft.type?'selected':''}>${t}</option>`).join('')}</select></label><label>Clinical note<textarea id="encounterNote" required maxlength="12000" rows="9" placeholder="Document findings, assessment, and plan. Include units and observation times where known.">${escapeHtml(draft.text)}</textarea></label></div><div class="editor-actions"><button class="button primary" type="submit">Save note & continue →</button>${p.id==='shah-demo'?'<button class="button" type="button" id="sampleUpdate">Insert demo ECG update</button>':''}<small>Draft stays with this patient</small></div><p class="muted" style="font-size:10px;margin-top:14px">New findings in a saved note are merged into the chart, which must then be confirmed again. Clinical assessment notes are kept as text only. Use Visit Scribe to record audio, preview transcription, and prepare a SOAP draft.</p></div></form></section><section class="panel"><div class="panel-head"><h2>Saved notes</h2><span class="pill">${p.notes.length}</span></div><div class="card-body">${savedNotesMarkup(p)}</div></section></div><div class="stack">${workflow(p)}<section class="panel"><div class="panel-head"><h2>Patient context</h2></div><div class="card-body"><p class="reason">${escapeHtml(p.reason)}</p><p class="note-quote">${escapeHtml((p.noteText||'Today’s note is loaded when the chart is pulled.').slice(0,600))}${(p.noteText||'').length>600?'…':''}</p></div></section></div></div>`;
+function renderEncounter(p){const draft=drafts[p.id]||{text:'',type:'Session note'};$('#patientContent').innerHTML=`<div class="workspace-grid"><div class="stack"><section class="panel"><div class="panel-head"><div><h2>Session notes</h2><p></p></div></div><form id="noteForm"><div class="card-body"><div class="editor"><label>Note type<select id="noteType">${['Session note','New information','Clinical assessment'].map(t=>`<option ${t===draft.type?'selected':''}>${t}</option>`).join('')}</select></label><label>Clinical note<textarea id="encounterNote" required maxlength="12000" rows="9" placeholder="Document findings, assessment, and plan. Include units and observation times where known.">${escapeHtml(draft.text)}</textarea></label></div><div class="editor-actions"><button class="button primary" type="submit">Save note & continue →</button>${p.id==='shah-demo'?'<button class="button" type="button" id="sampleUpdate">Insert demo ECG update</button>':''}<small>Draft stays with this patient</small></div><p class="muted" style="font-size:10px;margin-top:14px">New findings in a saved note are merged into the chart, which must then be confirmed again. Clinical assessment notes are kept as text only.</p></div></form></section><section class="panel"><div class="panel-head"><h2>Saved notes</h2><span class="pill">${p.notes.length}</span></div><div class="card-body">${savedNotesMarkup(p)}</div></section></div><div class="stack">${workflow(p)}<section class="panel"><div class="panel-head"><h2>Patient context</h2></div><div class="card-body"><p class="reason">${escapeHtml(p.reason)}</p><p class="note-quote">${escapeHtml((p.noteText||'Today’s note is loaded when the chart is pulled.').slice(0,600))}${(p.noteText||'').length>600?'…':''}</p></div></section></div></div>`;
  const saveDraft=()=>{drafts[p.id]={text:$('#encounterNote').value,type:$('#noteType').value};};$('#encounterNote').oninput=saveDraft;$('#noteType').onchange=saveDraft;
  if($('#sampleUpdate'))$('#sampleUpdate').onclick=()=>{$('#encounterNote').value=DEMO_ECG_UPDATE;$('#noteType').value='New information';saveDraft();$('#encounterNote').focus();};
- $('#noteForm').onsubmit=e=>{e.preventDefault();const text=$('#encounterNote').value.trim();if(!text){$('#encounterNote').setCustomValidity('Enter a clinical note.');$('#encounterNote').reportValidity();$('#encounterNote').oninput=()=>{$('#encounterNote').setCustomValidity('');saveDraft();};return;}p.revision++;p.notes.push({text,type:$('#noteType').value,time:new Date().toISOString(),revision:p.revision});p.confirmed=false;p.completed=false;delete drafts[p.id];persist();if(p.extraction&&$('#noteType').value!=='Clinical assessment'){activeTab='chart';updateChartFromNote(p,text);}else{activeTab=p.extraction?'assessment':'chart';render();toast('Note saved.');}};
+ $('#noteForm').onsubmit=e=>{e.preventDefault();const text=$('#encounterNote').value.trim();if(!text){$('#encounterNote').setCustomValidity('Enter a clinical note.');$('#encounterNote').reportValidity();$('#encounterNote').oninput=()=>{$('#encounterNote').setCustomValidity('');saveDraft();};return;}stopClinicianTools();p.revision++;p.notes.push({text,type:$('#noteType').value,time:new Date().toISOString(),revision:p.revision});p.confirmed=false;p.completed=false;delete drafts[p.id];persist();if(p.extraction&&$('#noteType').value!=='Clinical assessment'){activeTab='chart';updateChartFromNote(p,text);}else{activeTab=p.extraction?'assessment':'chart';render();toast('Note saved.');}};
+ const scribe = document.createElement('section');
+ scribe.id = 'sessionScribe';
+ scribe.setAttribute('aria-label', 'Recording and documentation');
+ $('#patientContent').append(scribe);
+ renderScribe(p, scribe);
+ const page = $('#patientContent');
+ const editor = $('#noteForm').closest('section');
+ const saved = editor.nextElementSibling;
+ const context = editor.parentElement.nextElementSibling;
+ const soap = $('#soapForm').closest('section');
+ const layout = document.createElement('div');
+ layout.className = 'notes-layout';
+ layout.innerHTML = '<div class="notes-column"></div><aside class="notes-column" aria-label="Session tools"></aside>';
+ const [notes, tools] = layout.children;
+ notes.append(editor, saved);
+ function addTool(label, content) {
+   const disclosure = document.createElement('details');
+   disclosure.className = 'panel';
+   const summary = document.createElement('summary');
+   summary.textContent = label;
+   disclosure.append(summary, content);
+   tools.append(disclosure);
+   return disclosure;
+ }
+ addTool('Audio & sample transcript', scribe);
+ addTool('SOAP draft', soap);
+ const conversation = document.createElement('section');
+ conversation.className = 'conversation-panel';
+ const translation = addTool('Conversation translation', conversation);
+ translation.ontoggle = () => {
+   if (translation.open && !conversation.firstElementChild) mountConversation(p, conversation);
+   if (!translation.open) closeConversationInput();
+ };
+ addTool('Patient context & checklist', context);
+ page.replaceChildren(layout);
  bindNoteEditing(p);
 }
 $('#patientsNav').onclick=showPatients;$('#settingsNav').onclick=showSettings;document.addEventListener('click',e=>{if(e.target.id==='toSettings')showSettings();});$('.brand').onclick=e=>{e.preventDefault();showPatients();};

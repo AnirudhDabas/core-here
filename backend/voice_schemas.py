@@ -113,6 +113,7 @@ class Proposal(Turn):
 
 
 class AnswerRequest(Turn):
+    risk_probability: float | None = Field(default=None, ge=0, le=1)
     question: ShortText
     facts: list[Fact] = Field(max_length=200)
 
@@ -133,7 +134,7 @@ class AnswerResponse(Turn):
     passages: list[Passage]
     facts: list[Fact]
     model: str
-    retrieval_mode: Literal["exa", "linked_guideline"]
+    retrieval_mode: Literal["ccs_guidelines"]
     rerank_model: str
     status: Literal["draft_for_clinician_review"] = "draft_for_clinician_review"
     retrieval_ms: int

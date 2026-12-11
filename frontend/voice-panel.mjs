@@ -18,9 +18,7 @@ function element(name, text) {
 }
 
 function showAnswer(container, answer) {
-  container.append(element('p', answer.retrieval_mode === 'linked_guideline'
-    ? 'On-file excerpts from the 2022 ACC pathway.'
-    : 'Sources retrieved by evidence search.'));
+  container.append(element('p', 'Canadian Cardiovascular Society guideline passages.'));
   const sources = new Map(answer.passages.map(passage => [passage.id, passage]));
   const facts = new Map(answer.facts.map(fact => [fact.id, fact]));
   for (const item of answer.items) {

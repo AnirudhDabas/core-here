@@ -71,6 +71,7 @@ function renderAssessment(p) {
   <div class="approval"><label><input type="checkbox" id="reviewCheck" ${reviewed ? 'checked' : ''} ${!p.confirmed ? 'disabled' : ''}><span>I have reviewed the chart, the estimate and its limitations. This records my review, not a diagnosis or an order.</span></label><div class="editor-actions" style="margin-top:0"><button class="button primary" id="reviewAssessment" ${!p.confirmed || reviewed ? 'disabled' : ''}>${reviewed ? 'Reviewed' : 'Mark workspace reviewed'}</button><button class="button" id="completeEncounter" ${!reviewed || !p.notes.length || p.completed ? 'disabled' : ''}>${p.completed ? 'Encounter saved ✓' : 'Save encounter'}</button></div><p class="muted" style="font-size:10px;margin-top:12px">A saved encounter requires a note and review of the current assessment. New information requires renewed review.</p></div></section></div><div class="stack">${riskCard(p)}${workflow(p)}</div></div>`;
   $('#recordOwn').onclick = () => { setTab('overtime'); openTemporalEntry(p, 'assessment'); };
   $('#patientContent .workspace-grid > .stack').insertAdjacentHTML('beforeend', voiceHandoverMarkup(p));
+  mountGuidelines(p);
   if ($('#retryVoiceHandover')) $('#retryVoiceHandover').onclick = () => retryVoiceAssessment(p);
   if ($('#cancelVoiceHandover')) $('#cancelVoiceHandover').onclick = () => cancelVoiceAssessment(p);
   $('#reviewAssessment').onclick = () => { if (!$('#reviewCheck').checked) { toast('Confirm the review checkbox first.'); return; } if (!p.confirmed) return; p.reviewedRevision = p.revision; persist(); render(); toast('Workspace reviewed.'); };
@@ -96,7 +97,7 @@ function renderSettings() {
       ${settings.setAt ? `<p class="muted" style="font-size:11px">Last saved ${new Date(settings.setAt).toLocaleString()}${settings.setBy ? ' · ' + escapeHtml(settings.setBy) : ''}. Stored in this browser only.</p>` : ''}</form></section>
     <section class="panel"><div class="panel-head"><div><h2>Preview on current patients</h2><p>How the cut-offs being edited would label each scored patient</p></div></div><div id="cutoffPreview"></div></section></div>
     <div class="stack"><section class="panel"><div class="panel-head"><div><h2>Reference group</h2><p>What “average” means here</p></div></div><div class="card-body">${ref === null ? '<p class="tool-hint" style="margin-top:0">Loading from the backend…</p>' : ref.error ? `<p class="time-alert">${escapeHtml(ref.error)}</p>` : model ? `<div class="data-row"><span>Group average (MI rate in training data)</span><strong>${pct(prev, 1)}</strong></div><div class="data-row"><span>Model</span><strong>${escapeHtml(model.name)}</strong></div><div class="data-row"><span>Model file</span><strong>${escapeHtml(model.source)}</strong></div>${Object.entries(model.training || {}).filter(([, v]) => typeof v !== 'object').map(([k, v]) => `<div class="data-row"><span>${escapeHtml(k.replace(/_/g, ' '))}</span><strong>${escapeHtml(typeof v === 'number' ? numberLabel(v) : v)}</strong></div>`).join('')}<p class="tool-hint">Cut-offs as percentiles (for example “higher than 95% of patients”) or averages for a subgroup need the distribution of model scores. The model file does not carry it; it would have to be exported from the training notebook as summary numbers.</p>` : '<p class="time-alert">The backend has no model file loaded, so the group average is unknown. Relative cut-offs cannot be applied until it is.</p>'}</div></section>
-    <section class="panel"><div class="panel-head"><div><h2>Connections</h2><p>${escapeHtml(API)}</p></div></div><div class="card-body">${health ? [['Model', health.model_status === 'ready' ? 'Loaded' : 'No model file'], ['Cohere (extraction)', health.cohere_configured ? 'Key configured' : 'No key'], ['Exa (evidence search)', health.exa_configured ? 'Key configured' : 'No key'], ['Chart history', health.chart_source ? 'FHIR via ' + (health.chart_source === 'mcp' ? 'MCP server' : 'local store') : 'Not available in this backend']].map(([k, v]) => `<div class="data-row"><span>${k}</span><strong>${v}</strong></div>`).join('') : `<p class="tool-hint" style="margin-top:0">${ref?.error ? 'Not connected.' : 'Checking…'}</p>`}</div></section></div></div>`;
+    <section class="panel"><div class="panel-head"><div><h2>Connections</h2><p>${escapeHtml(API)}</p></div></div><div class="card-body">${health ? [['Model', health.model_status === 'ready' ? 'Loaded' : 'No model file'], ['Cohere (extraction)', health.cohere_configured ? 'Key configured' : 'No key'], ['CCS retrieval', health.cohere_configured ? 'Cohere configured' : 'Cohere key needed'], ['Chart history', health.chart_source ? 'FHIR via ' + (health.chart_source === 'mcp' ? 'MCP server' : 'local store') : 'Not available in this backend']].map(([k, v]) => `<div class="data-row"><span>${k}</span><strong>${v}</strong></div>`).join('') : `<p class="tool-hint" style="margin-top:0">${ref?.error ? 'Not connected.' : 'Checking…'}</p>`}</div></section></div></div>`;
     const form = $('#settingsForm');
     const read = () => { const d = new FormData(form), n = k => d.get(k) === '' ? null : Number(d.get(k)); draft.low = n('low'); draft.high = n('high'); draft.setBy = d.get('setBy').trim(); };
     const preview = () => {
@@ -115,4 +116,33 @@ function renderSettings() {
   if (settingsRef === null || settingsRef.error) {
     Promise.all([api('/health'), api('/predict', {})]).then(([health, baseline]) => { settingsRef = {health, baseline: baseline.model_status === 'ready' ? baseline : null}; }, e => { settingsRef = {error: e.message}; }).then(() => { if (view === 'settings') paint(); });
   }
+}
+
+function mountGuidelines(p) {
+  const host = document.createElement('section');
+  host.className = 'panel';
+  host.innerHTML = '<div class="panel-head"><h2>CCS guideline passages</h2><button class="button small">Find passages</button></div><div class="card-body" aria-live="polite"></div>';
+  document.querySelector('#patientContent .workspace-grid > .stack').append(host);
+  const button = host.querySelector('button'), body = host.querySelector('.card-body');
+  button.disabled = !p.confirmed || !p.input;
+  body.textContent = button.disabled ? 'Confirm the chart to find related passages.' : 'Uses the confirmed findings and the current model estimate when available.';
+  button.onclick = async () => {
+    button.disabled = true;
+    body.textContent = 'Finding relevant passages…';
+    try {
+      const result = await api('/evidence/search', {question:'Which CCS guideline passages apply to these findings?', model_input:p.input, facts:factsOf(p), top_n:5});
+      if (!host.isConnected) return;
+      body.replaceChildren();
+      for (const passage of result.passages) {
+        const article = document.createElement('article'), link = document.createElement('a'), excerpt = document.createElement('p');
+        article.className = 'review-item';
+        link.textContent = passage.title; link.href = passage.url; link.target = '_blank'; link.rel = 'noopener';
+        excerpt.textContent = passage.text;
+        article.append(link, excerpt); body.append(article);
+      }
+      const details=document.createElement('details'), summary=document.createElement('summary'), text=document.createElement('p');
+      summary.textContent='Retrieval query'; text.textContent=result.query; details.append(summary,text); body.append(details);
+    } catch (error) { body.textContent = error.message; }
+    finally { button.disabled=false; }
+  };
 }

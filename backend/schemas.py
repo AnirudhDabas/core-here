@@ -129,6 +129,7 @@ class Passage(BaseModel):
 
 
 class EvidenceRequest(BaseModel):
+    facts: list[Fact] = Field(default_factory=list, max_length=200)
     question: str = Field(min_length=5, max_length=300, description="the clinical question; no names, dates or identifiers")
     model_input: Optional[ClinicalInput] = Field(None, description="findings added to the query in general terms")
     top_n: int = Field(5, ge=1, le=10)
