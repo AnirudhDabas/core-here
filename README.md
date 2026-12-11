@@ -63,6 +63,23 @@ The notebooks expect the authorized Health Data Nexus dataset to be mounted in t
 
 No challenge dataset is included in this repository. Access it through [Health Data Nexus](https://healthdatanexus.ai/content/gemmi/1.0.0/) and follow the event's data-access terms.
 
+## Running the backend
+
+Needs Python 3.10 or newer (the commands below use [uv](https://docs.astral.sh/uv/) to get 3.12).
+
+```bash
+uv venv --python 3.12 .venv
+uv pip install --python .venv/bin/python -r requirements.txt
+.venv/bin/uvicorn backend.app:app --reload --port 8000
+```
+
+- **Cohere key:** put `COHERE_API_KEY=...` in `.env` at the repo root (git-ignored). Check it with `.venv/bin/python -m extraction.smoke_test`.
+- **Model:** copy the exported `mi_model.joblib` (or `mi_model.json`) into `models/`, or set `MODEL_PATH` in `.env`. Until it is there, `/predict` answers with `"model_status": "pending"` and no probability. `backend/tests/fixtures/mi_model_rounded.json` holds rounded weights for tests only.
+- **Endpoints:** `GET /health`, `POST /predict`, `POST /extract`, `POST /update`. Request and response schemas are at `http://localhost:8000/docs`.
+- **Tests:** `.venv/bin/python -m pytest` (three tests call Cohere for real; add `-k "not live"` to skip them).
+
+The frontend is a static page: `open frontend/index.html`. It does not call the backend yet.
+
 ## Responsible use
 
 This project is for hackathon research and demonstration only. It is not intended to diagnose, rule out, or treat a heart attack, and must not be used to make real patient-care decisions. Any future clinical use would require appropriate clinical validation, safety review, and oversight.

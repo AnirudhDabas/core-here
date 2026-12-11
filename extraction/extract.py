@@ -93,7 +93,10 @@ FIELD_VOCAB = """\
 Use these field names when they fit (add other snake_case names only if needed):
   age, sex, chief_complaint
   symptoms: chest_pain, dyspnea, diaphoresis, nausea, palpitations, syncope, radiation_of_pain
-  history: hypertension, diabetes, dyslipidemia, smoking, prior_mi, family_history_cad, ckd
+  history: hypertension, diabetes, dyslipidemia, smoking, prior_mi, family_history_cad, ckd,
+           heart_failure, peripheral_vascular_disease, copd, cerebrovascular_disease, dementia,
+           malignancy, liver_disease, peptic_ulcer_disease, hiv, hemiplegia, connective_tissue_disease,
+           coronary_artery_disease, prior_pci, prior_cabg (one fact per condition listed in the history)
   vitals: heart_rate, blood_pressure, respiratory_rate, oxygen_saturation, temperature
   labs: troponin, creatinine, potassium, hemoglobin, glucose (one fact per measurement)
   ecg: ecg_rate, ecg_rhythm, ecg_st_elevation, ecg_st_depression, ecg_t_wave_inversion,
@@ -169,9 +172,19 @@ def _ensure_ecg_chronicity(facts: list[Fact]) -> list[Fact]:
                          status="unknown", source_text=ecg[0].source_text)]
 
 
+_VALUE_WITH_UNIT = re.compile(r"(-?\d+(?:\.\d+)?)\s*([A-Za-z%°µ].*)")
+
+
+def _split_unit(draft: FactDraft) -> FactDraft:
+    """The LLM sometimes writes the unit inside value ("52 ng/L", unit ""). Split it in code
+    so the numeric checks and the troponin change still see a bare number."""
+    m = None if draft.unit.strip() else _VALUE_WITH_UNIT.fullmatch(draft.value.strip())
+    return draft.model_copy(update={"value": m.group(1), "unit": m.group(2)}) if m else draft
+
+
 def drafts_to_result(drafts: list[FactDraft], note_text: str) -> ExtractionResult:
     facts, rejected = [], []
-    for d in drafts:
+    for d in map(_split_unit, drafts):
         reasons = verify_draft(d, note_text)
         if reasons:
             rejected.append(Rejected(draft=d, reasons=reasons))

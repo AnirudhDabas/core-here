@@ -1,0 +1,106 @@
+"""Request and response shapes for the API.
+
+ClinicalInput is what the frontend sends: plain chart values. The 20 model
+features are derived from it in backend/model.py, with the same definitions as
+heart_attack_final.ipynb.
+"""
+
+from __future__ import annotations
+
+from typing import Literal, Optional
+
+from pydantic import BaseModel, Field
+
+from extraction.extract import ExtractionResult, Fact
+from extraction.update import UpdateResult
+
+# The comorbidity table's categories. cm_count is how many of these the patient has;
+# conditions outside this list (hypertension, dyslipidemia, ...) are not counted.
+Comorbidity = Literal[
+    "AIDS/HIV", "Cerebrovascular disease", "Chronic kidney disease",
+    "Chronic pulmonary disease, including COPD", "Congestive heart failure", "Dementia",
+    "Diabetes", "Hemiplegia or paraplegia", "Malignancy", "Mild liver disease",
+    "Moderate or severe liver disease", "Peptic ulcer disease", "Peripheral vascular disease",
+    "Rheumatic/connective-tissue disease",
+]
+
+
+class Ecg(BaseModel):
+    st_elevation: bool = False
+    st_depression: bool = False
+    t_inverted: bool = False
+    q_pathological: bool = False
+
+
+class Symptoms(BaseModel):
+    chest_discomfort: bool = False
+    radiation: bool = False
+    sweating: bool = False
+    cough_or_fever: bool = False
+
+
+class ClinicalInput(BaseModel):
+    """Everything is limited to the first 6 hours after presentation."""
+
+    age: Optional[float] = Field(None, ge=0, le=120, description="years; null = unknown (imputed)")
+    sex: Optional[Literal["M", "F"]] = None
+    comorbidities: list[Comorbidity] = []
+    prior_ischemic_heart_disease: bool = Field(False, description="prior MI, stent, PCI, CABG, CAD or IHD")
+    troponin_ng_l: list[float] = Field([], description="results in collection order; empty = not measured")
+    ecg: Optional[Ecg] = Field(None, description="null = no ECG done")
+    symptoms: Symptoms = Symptoms()
+    resp_rate_first: Optional[float] = Field(None, ge=0, le=80, description="first respiratory rate; null = imputed")
+
+
+class Contribution(BaseModel):
+    feature: str
+    value: float
+    log_odds: float = Field(description="weight * (value - training mean) / training sd; positive raises risk")
+
+
+class ModelInfo(BaseModel):
+    name: str
+    target: str
+    window_hours: float
+    n_features: int
+    training: dict
+    source: str = Field(description="file the model was loaded from")
+
+
+class PredictResponse(BaseModel):
+    model_status: Literal["ready", "pending"]
+    model: Optional[ModelInfo] = None
+    probability: Optional[float] = None
+    prevalence: Optional[float] = Field(None, description="MI rate in the training data")
+    features: dict[str, Optional[float]] = Field({}, description="the model inputs derived from the request")
+    imputed: list[str] = Field([], description="features that were unknown and replaced by the training median")
+    contributions: list[Contribution] = Field([], description="sorted by absolute size")
+    warnings: list[str] = []
+
+
+class ExtractRequest(BaseModel):
+    note_text: str
+
+
+class ExtractResponse(BaseModel):
+    extraction: ExtractionResult
+    model_input: ClinicalInput = Field(description="proposed /predict body built from the facts; review before sending")
+    mapping_notes: list[str] = []
+
+
+class UpdateRequest(BaseModel):
+    facts: list[Fact]
+    new_note: str
+
+
+class UpdateResponse(BaseModel):
+    update: UpdateResult
+    model_input: ClinicalInput
+    mapping_notes: list[str] = []
+
+
+class Health(BaseModel):
+    status: Literal["ok"] = "ok"
+    model_status: Literal["ready", "pending"]
+    model_source: Optional[str] = None
+    cohere_configured: bool
