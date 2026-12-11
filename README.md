@@ -86,6 +86,16 @@ The backend also serves the UI: open `http://localhost:8000/` once it is running
 - **Extract with Cohere** on the Patient chart tab sends the admission note to `POST /extract` and re-scores with the facts it returns.
 - The copilot answers, scribe transcript and patient view are still scripted in the page.
 
+### Chart history and the context layer
+
+Past chart records reach the app as FHIR resources through an MCP server, and are joined with today's note facts and the model's inputs into one package a Cohere model can read.
+
+- **Chart server:** `chart/server.py` is a read-only MCP server with two tools, FHIR `read` and `search`. It serves `chart/data/shah_demo_bundle.json`, a record invented for the demo (patient id `shah-demo`). The backend starts it over stdio for each lookup. `CHART_SOURCE=local` in `.env` reads the same store in-process; the backend also does that by itself, with a warning, if the MCP call fails.
+- **`GET /chart/history?patient_id=shah-demo`:** past conditions, the prior ECG report and earlier lab results, each with its date and FHIR source.
+- **`POST /context`:** body is `model_input` (the `/predict` body), optional `facts` (from `/extract` or `/update`) and optional `patient_id`. Returns id-tagged entries in six layers (today's note, model, gaps, chart history, then-and-now, cross-check) and `prompt_text`, the same entries as one text block. No Cohere call.
+- **`POST /context/brief`:** same body. Cohere drafts a handover brief from `prompt_text`; code drops any sentence that cites an id not in the context or states a percentage the context does not contain.
+- **History never changes the estimate.** The cross-check reports where the chart problem list and today's input differ, for a clinician to confirm.
+
 ## Responsible use
 
 This project is for hackathon research and demonstration only. It is not intended to diagnose, rule out, or treat a heart attack, and must not be used to make real patient-care decisions. Any future clinical use would require appropriate clinical validation, safety review, and oversight.
