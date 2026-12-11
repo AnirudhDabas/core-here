@@ -301,7 +301,7 @@ root.addEventListener('click',async event=>{
 if ((['nurse','patient'].includes(role) && caseId) || listMode) {
   document.body.classList.add(role);
   const name = role==='patient'?'Patient view':'Nursing workspace';
-  document.title = 'Dil · '+name;
+  document.title = 'Dil-agent · '+name;
   document.querySelector('#roleName').textContent = name;
   window.addEventListener('storage',e=>{
     if (e.key===clockKey) clockOffsetMs = Number(e.newValue) || 0;

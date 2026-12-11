@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#faf7f1">
-<title>Dil · How is your chest pain?</title>
+<title>Dil-agent · How is your chest pain?</title>
 <link rel="icon" type="image/svg+xml" href="dil-heart.svg">
 <link rel="stylesheet" href="brand.css">
 <link rel="stylesheet" href="pain-chart.css">
@@ -63,7 +63,7 @@
 </head>
 <body>
 <main id="app">
-  <span class="brand"><img class="dil-heart" src="dil-heart.svg" width="26" height="26" alt="">Dil</span>
+  <span class="brand"><img class="dil-heart" src="dil-heart.svg" width="26" height="26" alt="">Dil-agent</span>
   <p class="muted" style="margin-top:40px">Loading…</p>
 </main>
 <script>
@@ -71,7 +71,7 @@
 const code = new URLSearchParams(location.search).get('c') || '';
 const app = document.getElementById('app');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
-const brand = '<span class="brand"><img class="dil-heart" src="dil-heart.svg" width="26" height="26" alt="">Dil</span>';
+const brand = '<span class="brand"><img class="dil-heart" src="dil-heart.svg" width="26" height="26" alt="">Dil-agent</span>';
 const bell = '<div class="bell" role="note"><b>Severe or getting worse?</b>Press your call bell or tell a nurse now. Don’t wait for a text.</div>';
 const LEVELS = {1: 'None or mild', 2: 'Some', 3: 'Moderate', 4: 'Bad', 5: 'Worst'};
 let score = null, said = '', signs = [], canVoice = false, first = '';
