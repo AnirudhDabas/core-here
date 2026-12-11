@@ -10,7 +10,7 @@ function syncConfirmedReview(p) {
     const previousRevision = entry?.revision ?? p.revision - 1;
     const notes = p.notes.filter(n => n.revision > previousRevision && n.revision <= p.revision);
     entry = {revision:p.revision, receiptId:receipt?.id,
-      reason:receipt?.text || notes.map(n=>n.text).filter(Boolean).join('\n') || 'Admission findings confirmed.',
+      reason:receipt?.text || notes.map(n=>n.text).filter(Boolean).join('\n') || (p.demoConfirmedRevision === p.revision ? 'Admission findings preconfirmed for this demo.' : 'Admission findings confirmed.'),
       series:troponinObservations(p).map(o => ({
         id:o.id, value:o.value, takenAt:o.takenAt, availableAt:o.availableAt,
         source:(o.fromNote ? factsOf(p).find(f=>f.id===o.factId)?.source_text : null) || o.source || ''

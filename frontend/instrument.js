@@ -81,6 +81,8 @@ function renderRisk(p) {
   const status=needsConfirmation?'Awaiting confirmation':(workspaceModelStatus==='ready' && busy.has(p.id)?'Scoring chart…':'Prediction unavailable');
   const reason=workspaceModelStatus==='pending'?'The approved model is unavailable for this case.':workspaceModelStatus==='error'?'The scoring service could not be reached.':needsConfirmation?'Confirm the admission findings to calculate the six-hour estimate.':'A current score is needed for this revision.';
   const label=result?.model?.kind==='mock'?'Illustrative prediction · MI at presentation':'MI probability at presentation';
+  const band=ready ? categoryFor(result.probability,result.prevalence) : null;
+  const riskLabels={low:'Low risk',intermediate:'Medium risk',high:'High risk'};
   const summary=ready?contributionSummary(result)+(result.imputed?.length?' Includes imputed inputs.':''):reason;
   const series=troponinObservations(p,6);
   const rising = series.length > 1 && series.at(-1).takenAt > series[0].takenAt && series.at(-1).value > series[0].value;
@@ -90,7 +92,7 @@ function renderRisk(p) {
   $('#patientContent').innerHTML=`<section class="risk-field">
     <div class="reading"><small class="micro">${label}</small>
     <h2 class="${ready?'numeric':'score-state'}">${ready?pct(result.probability).replace('%','<small>%</small>'):status}</h2>
-    <p>${escapeHtml(summary)}</p><button class="detail-link" id="explain" aria-expanded="false" aria-controls="explanation">Model details <span aria-hidden="true">⌄</span></button></div>
+    ${band ? `<span class="badge ${band}">${riskLabels[band]}</span>` : ''}<p>${escapeHtml(summary)}</p><button class="detail-link" id="explain" aria-expanded="false" aria-controls="explanation">Model details <span aria-hidden="true">⌄</span></button></div>
     ${encounterBrief(p,series)}</section>
     <div class="decision-prompt"><div><small class="micro">${p.confirmed?'Ask about this case':'Review chart to ask'}</small><button id="askClinicalQuestion">${escapeHtml(question)} <span aria-hidden="true">↗</span></button></div>
     <button class="copilot-stage" type="button" data-open-copilot aria-controls="physicianVoice"><copilot-ribbon></copilot-ribbon><span class="copilot-call"><i aria-hidden="true">∿</i> Ask the copilot <b aria-hidden="true">↗</b></span></button></div>
@@ -135,24 +137,63 @@ document.addEventListener('keydown',e=>{
   }
 });
 
-async function loadShahExtraction() {
-  const p=patients.find(item=>item.id==='shah-demo');
-  if (!p || p.extraction) return;
-  const revision=p.revision;
-  try {
-    const responses=await Promise.all([fetch(p.noteUrl),fetch('notes/shah-extraction.json')]);
-    if (!responses.every(r=>r.ok)) return;
-    const note=(await responses[0].text()).replaceAll('\r','').split('\n').filter(l=>!l.startsWith('#')).join('\n').trim();
-    const data=await responses[1].json();
-    const hash=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(note));
-    const hex=Array.from(new Uint8Array(hash),b=>b.toString(16).padStart(2,'0')).join('');
-    if(hex!==data.note_sha256 || p.extraction || p.revision!==revision || busy.has(p.id) || !patients.includes(p))return;
-    p.noteText=note;
-    p.inputSources=data.input_sources;
-    applyExtraction(p,data.extraction,data.model_input,data.mapping_notes);
-    p.savedExtraction=true;
-    persist();if(current()===p)render();else refreshBoard();
-  }catch{ /* The live chart pull remains available. */ }
+async function loadDemoCharts() {
+  async function readJson(url) {
+    const response = await fetch(url);
+    if (!response.ok) throw Error('Demo chart unavailable');
+    return response.json();
+  }
+  const charts = readJson('notes/demo-charts.json').catch(() => ({}));
+  const seeds = patients.filter(p => !p.extraction && CASES.some(c => c.id === p.id));
+  await Promise.all(seeds.map(async p => {
+    const revision = p.revision;
+    try {
+      const key = p.noteUrl.split('/').pop().replace('.txt', '');
+      const data = key === 'shah' ? await readJson('notes/shah-extraction.json') : (await charts)[key];
+      if (!data) return;
+      const response = await fetch(p.noteUrl);
+      if (!response.ok) return;
+      const note = (await response.text()).replaceAll('\r','').split('\n').filter(l => !l.startsWith('#')).join('\n').trim();
+      if (p.noteText && p.noteText.trim() !== note) return;
+      const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(note));
+      const hex = Array.from(new Uint8Array(hash), b => b.toString(16).padStart(2,'0')).join('');
+      if (hex !== data.note_sha256 || p.extraction || p.revision !== revision || busy.has(p.id) || !patients.includes(p)) return;
+      p.noteText = note;
+      p.inputSources = data.input_sources;
+      if (!p.history && data.history) p.history = data.history;
+      applyExtraction(p, data.extraction, data.model_input, data.mapping_notes);
+      p.savedExtraction = true;
+      persist();
+      if (current() === p) render();
+    } catch { /* Automatic live extraction handles a missing or incompatible demo fixture. */ }
+  }));
+  for (const p of patients.slice()) {
+    if (!patients.includes(p) || p.id === 'shah-demo' || !p.extraction ||
+        !CASES.some(seed => seed.id === p.id) || p.revision !== 2 || !p.input || busy.has(p.id)) continue;
+    if (!p.confirmed && !p.demoConfirmedRevision && !p.notes.length && !p.voiceSourceEvents?.length) {
+      p.confirmed = true;
+      p.demoConfirmedRevision = p.revision;
+      p.scoreBaseline = {input: structuredClone(p.input), eventCount: 0};
+      syncConfirmedReview(p);
+      persist();
+    }
+    if (p.confirmed && !p.demoNotesSeeded && DEMO_SESSION_NOTES[p.id]) {
+      const arrival = Date.parse(p.arrivedAt);
+      const notes = DEMO_SESSION_NOTES[p.id].map(([minute, text], i) => ({
+        id: p.id + '-demo-note-' + i, type: 'Session note', text,
+        revision: p.revision, time: new Date(arrival + minute * 60000).toISOString(),
+      }));
+      p.notes = [...notes.filter(note => !p.notes.some(existing => existing.id === note.id)), ...p.notes];
+      p.demoNotesSeeded = true;
+      persist();
+    }
+    if (p.confirmed && !scoreIsCurrent(p) && workspaceModelStatus === 'ready') {
+      const fixture = developmentMock ? (await charts)[p.noteUrl.split('/').pop().replace('.txt', '')] : null;
+      const demoScores = fixture && JSON.stringify(fixture.model_input) === JSON.stringify(p.input) ? fixture.demoScores : [];
+      await runPredictions(p, {background: true, demoScores});
+    }
+  }
+  refreshBoard();
 }
 function renderChanges(p){
   const events=p.notes.slice().reverse();

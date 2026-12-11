@@ -64,6 +64,7 @@ function repeatStatus(p, h) {
   if (h === null) return {state: 'unknown'};
   const vis = visibleTroponins(p, h), all = allTroponins(p);
   if (vis.length >= 2) return {state: 'done', values: vis.map(o => o.value)};
+  if (all.filter(o => Number.isFinite(o.takenAt) && o.takenAt <= h).length >= 2) return {state: 'processing'};
   if (p.extraction && !all.length) return {state: 'none'};
   const first = vis[0] || all[0];
   const dueAt = (first ? (first.takenAt ?? first.availableAt ?? 0) : 0) + REPEAT_AFTER_HOURS;
@@ -79,19 +80,42 @@ function windowCell(p, h) {
 }
 function repeatCell(p, h) {
   const r = repeatStatus(p, h);
-  if (r.state === 'done') return `<span class="trop done">✓ Resulted</span><small class="cell-sub">${r.values.map(numberLabel).join(' → ')} ng/L</small>`;
-  if (r.state === 'due') return `<span class="trop due">◷ Due in ${minutesLabel(r.dueIn)}</span><small class="cell-sub">3 h after first troponin${r.estimate ? ' · estimated' : ''}</small>`;
-  if (r.state === 'overdue') return `<span class="trop overdue">! Overdue ${minutesLabel(r.dueIn)}</span><small class="cell-sub">${r.estimate ? 'Estimated from arrival · chart not pulled' : 'No repeat result yet'}</small>`;
+  const first = visibleTroponins(p, h)[0];
+  const baseline = first ? 'First: ' + numberLabel(first.value) + ' ng/L' : 'First result pending';
+  if (r.state === 'done') {
+    const delta = r.values.at(-1) - r.values[0];
+    return `<span class="trop done">${r.values.map(numberLabel).join(' → ')} ng/L</span><small class="cell-sub">Change: ${delta > 0 ? '+' : ''}${numberLabel(delta)} ng/L</small>`;
+  }
+  if (r.state === 'processing') return `<span class="trop due">Repeat pending</span><small class="cell-sub">${baseline}</small>`;
+  if (r.state === 'due') return `<span class="trop due">◷ Due in ${minutesLabel(r.dueIn)}</span><small class="cell-sub">${baseline}${r.estimate ? ' · estimated' : ''}</small>`;
+  if (r.state === 'overdue') return `<span class="trop overdue">! Overdue ${minutesLabel(r.dueIn)}</span><small class="cell-sub">${r.estimate ? 'Estimated from arrival · chart not pulled' : baseline}</small>`;
   if (r.state === 'missed') return `<span class="trop overdue">Not repeated</span><small class="cell-sub">Within the 6 h window</small>`;
   if (r.state === 'none') return `<span class="trop none">Not measured</span><small class="cell-sub">No troponin on the chart</small>`;
   return '<span class="muted">—</span>';
 }
-function rosterBadge(p, h) {
-  const a = visibleAssessment(p, h);
-  if (!a) return badge(p);
-  const c = assessmentCategory(a);
-  return `<span class="badge ${c === 'unassessed' ? 'neutral' : c}">${pct(a.probability)}${c === 'unassessed' ? '' : ' · ' + categoryText[c]}</span><small class="history-date">${timesAverage(a.probability, a.prevalence) || ''} average · as of ${hourLabel(a.at)}${scoreIsCurrent(p) ? '' : ' · out of date'}</small>`;
+function rosterRiskCells(p, hours) {
+  const a = visibleAssessment(p, hours);
+  let level = 'Not scored', tone = 'neutral', detail = '', reason = 'No current score';
+  if (scoreIsCurrent(p) && a && a.revision === p.revision && Number.isFinite(a.probability) && !hasWithdrawnEvidence(p, a)) {
+    const category = assessmentCategory(a);
+    level = {high: 'High risk', intermediate: 'Medium risk', low: 'Low risk'}[category] || 'Cut-offs not set';
+    tone = category === 'unassessed' ? 'neutral' : category;
+    detail = (p.prediction?.model?.kind === 'mock' ? 'Illustrative · ' : '') + pct(a.probability) + ' · ' + hourLabel(a.at);
+    reason = a.mainReason;
+    if (!reason && a === latestModelAssessment(p)) reason = mainRiskReason(p.prediction);
+    if (!reason) {
+      // Earlier saved assessments carry their ranked drivers in the timeline explanation.
+      const first = /Largest contributions: ([^↑↓]*?) ([↑↓])/.exec(a.reason || '');
+      reason = first ? first[1] + (first[2] === '↑' ? ' raises the estimate.' : ' lowers the estimate.') : 'No driver available';
+    }
+  } else if (!p.confirmed) {
+    reason = p.extraction ? 'Awaiting chart confirmation' : 'Awaiting chart extraction';
+  } else if (workspaceModelStatus !== 'ready') {
+    reason = 'Model unavailable';
+  }
+  return `<td><span class="badge ${tone}">${level}</span><small class="cell-sub">${escapeHtml(detail)}</small><span class="risk-reason">${escapeHtml(reason)}</span></td>`;
 }
+
 function flagMarkup(f) {
   return f ? `<span class="roster-flag ${f.kind}"><span class="flag-dot" aria-hidden="true"></span>${escapeHtml(f.text)}</span>` : '';
 }
@@ -119,7 +143,7 @@ const announced = new Set();
 function announceNewResults() {
   let count = 0;
   patients.forEach(p => {
-    if (p.id === selectedId) return;
+    if (!isOnActiveRoster(p) || p.id === selectedId) return;
     const f = rosterFlag(p, elapsedHours(p));
     if (f?.kind !== 'new') return;
     const key = p.id + '|' + f.text;
@@ -161,18 +185,18 @@ document.addEventListener('DOMContentLoaded', () => {
 /* ---- ED board: what to do next for each patient ---- */
 /* urgency: now (act now) · soon (within ~30 min) · wait (scheduled) · info (working) · done */
 function nextAction(p, h) {
-  if (busy.has(p.id)) return {label: busy.get(p.id).replace(/…$/, ''), tab: 'chart', urgency: 'info'};
+  if (busy.has(p.id)) return {label: 'Updating chart', tab: 'chart', urgency: 'info'};
   if (p.completed) return {label: 'Encounter saved', tab: 'encounter', urgency: 'done'};
   const f = rosterFlag(p, h), r = repeatStatus(p, h), left = h === null ? null : WINDOW_HOURS - h;
   if (!p.extraction) return {label: 'Pull chart', tab: 'chart', urgency: h > 0.5 ? 'now' : 'soon'};
-  if (!p.confirmed) return {label: 'Confirm chart facts', tab: 'chart', urgency: 'now'};
-  if (f?.kind === 'new') return {label: 'Review new result', tab: 'summary', urgency: 'now'};
-  if (r.state === 'overdue') return {label: 'Repeat troponin overdue', tab: 'overtime', urgency: 'now'};
-  if (r.state === 'missed') return {label: 'No repeat troponin in 6 h', tab: 'overtime', urgency: 'now'};
-  if (left !== null && left > 0 && left <= 1) return {label: 'Decide disposition', tab: 'assessment', urgency: 'now'};
-  if (r.state === 'due' && r.dueIn <= 0.5) return {label: `Draw repeat troponin · ${minutesLabel(r.dueIn)}`, tab: 'overtime', urgency: 'soon'};
+  if (!p.confirmed) return {label: 'Confirm chart', tab: 'chart', urgency: 'now'};
+  if (f?.kind === 'new') return {label: 'Review results', tab: 'summary', urgency: 'now'};
+  if (r.state === 'overdue') return {label: 'Repeat troponin', tab: 'overtime', urgency: 'now'};
+  if (r.state === 'missed') return {label: 'Check repeat test', tab: 'overtime', urgency: 'now'};
+  if (left !== null && left > 0 && left <= 1) return {label: 'Review care plan', tab: 'assessment', urgency: 'now'};
+  if (r.state === 'due' && r.dueIn <= 0.5) return {label: 'Repeat troponin', tab: 'overtime', urgency: 'soon'};
   if (p.reviewedRevision !== p.revision) return {label: 'Review assessment', tab: 'assessment', urgency: 'soon'};
-  if (r.state === 'due') return {label: `Repeat troponin in ${minutesLabel(r.dueIn)}`, tab: 'overtime', urgency: 'wait'};
+  if (r.state === 'due') return {label: 'Track repeat test', tab: 'overtime', urgency: 'wait'};
   return {label: 'Save encounter', tab: 'assessment', urgency: 'wait'};
 }
 function actionMarkup(p, h) {
@@ -184,17 +208,23 @@ function actionMarkup(p, h) {
    The board suggests a status from the results it can see; anyone on the care team can set one instead.
    A status someone set stays until they change it or switch back to automatic. */
 const CARE_STATUSES = [
-  ['workup', 'Awaiting work-up', 'neutral'], ['pending', 'Pending results', 'amber'],
-  ['monitoring', 'Under monitoring', 'blue'], ['stable', 'Stable', 'green'],
-  ['consult', 'Cardiology consult', 'violet'], ['cathlab', 'Cath lab activated', 'red'],
+  ['workup', 'In assessment', 'neutral'], ['pending', 'Pending results', 'amber'],
+  ['monitoring', 'Monitoring', 'blue'], ['stable', 'Stable', 'green'],
+  ['review', 'In review', 'blue'],
   ['admit', 'Admitted', 'blue'], ['discharge', 'Ready for discharge', 'green'],
+  ['discharged', 'Discharged', 'neutral'],
 ];
-const careStatusInfo = id => CARE_STATUSES.find(s => s[0] === id) || CARE_STATUSES[0];
+const isOnActiveRoster = p => p.careStatus?.id !== 'discharged' && (elapsedHours(p) ?? 0) < WINDOW_HOURS;
+const currentStatusId = id => ({consult: 'review', cathlab: 'monitoring'}[id] || id);
+const careStatusInfo = id => CARE_STATUSES.find(s => s[0] === currentStatusId(id)) || CARE_STATUSES[0];
 function autoCareStatus(p, h) {
   if (busy.has(p.id)) return {id: 'workup', why: 'Chart being pulled'};
   if (!p.extraction) return {id: 'workup', why: 'Chart not pulled yet'};
   if (!p.confirmed) return {id: 'workup', why: 'Chart facts not confirmed'};
+  const seeded = p.demoConfirmedRevision === p.revision && !p.careStatusLog?.length && CASES.find(c => c.id === p.id)?.demoCareStatus;
+  if (seeded) return {id: seeded, why: 'Initial status in the fictional demo scenario'};
   const r = repeatStatus(p, h), a = visibleAssessment(p, h), c = a ? assessmentCategory(a) : null;
+  if (r.state === 'processing') return {id: 'pending', why: 'Repeat sample collected; result pending'};
   if (r.state === 'overdue') return {id: 'pending', why: 'Repeat troponin overdue'};
   if (r.state === 'due') return {id: 'pending', why: `Repeat troponin due in ${minutesLabel(r.dueIn)}`};
   if (r.state === 'none') return {id: 'pending', why: 'No troponin on the chart'};
@@ -209,7 +239,7 @@ function careStatus(p, h) {
   if (!p.careStatus?.id) return {...auto, manual: false, auto};
   const at = Date.parse(p.careStatus.at);
   const newer = visibleTroponins(p, h).some(o => p.seen && !p.seen.tropIds.includes(o.id)) || rosterFlag(p, h)?.kind === 'new';
-  return {id: p.careStatus.id, manual: true, auto, newer,
+  return {id: currentStatusId(p.careStatus.id), manual: true, auto, newer,
     note: p.careStatus.note || '',
     why: `${p.careStatus.note ? p.careStatus.note + ' · ' : ''}${p.careStatus.via ? 'Approved from ' + p.careStatus.via : 'Set by team'}${Number.isFinite(at) ? ' · ' + new Date(at).toLocaleTimeString([], {hour: 'numeric', minute: '2-digit'}) : ''}`};
 }
@@ -269,10 +299,9 @@ function careStatusMarkup(p, h, {compact = false} = {}) {
   const s = careStatus(p, h), [, label, tone] = careStatusInfo(s.id), autoLabel = careStatusInfo(s.auto.id)[1];
   const options = `<option value="auto" ${s.manual ? '' : 'selected'}>Automatic: ${escapeHtml(autoLabel)}</option>
     <optgroup label="Set status">${CARE_STATUSES.map(([id, l]) => `<option value="${id}" ${s.manual && s.id === id ? 'selected' : ''}>${escapeHtml(l)}</option>`).join('')}</optgroup>`;
-  const sub = s.manual ? (s.newer ? 'New result since this was set' : s.why) : 'Auto · ' + s.why;
   return `<div class="care-status ${tone} ${s.manual ? 'manual' : 'auto'}${s.newer ? ' stale' : ''}" title="${escapeHtml(s.manual ? s.why + ' · board suggests: ' + autoLabel : 'Suggested by the board: ' + s.why + ' · click to set')}">
     <label class="cs-pill"><span class="cs-dot" aria-hidden="true"></span><span class="cs-text">${escapeHtml(label)}</span><span class="cs-caret" aria-hidden="true">▾</span><select data-care-status="${escapeHtml(p.id)}" aria-label="Care status for ${escapeHtml(p.name)}: ${escapeHtml(label)}">${options}</select></label>
-    ${compact ? `<small class="cs-mini">${s.manual ? 'set by team' : 'auto'}</small>` : `<small class="cell-sub">${escapeHtml(sub)}</small>`}</div>`;
+    ${compact ? `<small class="cs-mini">${s.manual ? 'set by team' : 'auto'}</small>` : s.newer ? '<small class="cell-sub">New result since this was set</small>' : ''}</div>`;
 }
 function bindCareStatus(root, onChange) {
   root.querySelectorAll('[data-care-status]').forEach(sel => {
@@ -315,27 +344,32 @@ function laneCell(p, h) {
     <div class="win-bar" role="progressbar" aria-label="Time since arrival" aria-valuemin="0" aria-valuemax="6" aria-valuenow="${Math.min(h, 6).toFixed(1)}" aria-valuetext="${minutesLabel(h)} of 6 hours"><i style="width:${pos(h)}"></i>${dots}${due}</div></div>`;
 }
 
-/* Pull every chart that has not been pulled yet, one at a time. Each still needs the
-   clinician to confirm its facts before it is scored. */
-async function pullAllCharts() {
-  const todo = patients.filter(p => !p.extraction && !busy.has(p.id));
-  if (!todo.length) { toast('Every chart has been pulled.'); return; }
-  const refresh = () => { if (view === 'patients' && !selectedId && document.getElementById('directoryRows')) renderRows(); };
-  toast(`Pulling ${todo.length} chart${todo.length > 1 ? 's' : ''}. Confirm each one to score it.`);
-  for (const p of todo) {
-    const run = pullChart(p);
-    refresh();
-    await run;
-    refresh();
+// Run one automatic extraction at a time. Failed pulls remain available for manual retry.
+const attemptedChartPulls = new WeakSet();
+let pullingIncomingCharts = false;
+async function pullIncomingCharts() {
+  if (pullingIncomingCharts) return;
+  pullingIncomingCharts = true;
+  try {
+    while (true) {
+      const p = patients.find(patient => isOnActiveRoster(patient) && !patient.extraction && !busy.has(patient.id) &&
+        !attemptedChartPulls.has(patient));
+      if (!p) break;
+      attemptedChartPulls.add(p);
+      const pull = pullChart(p, {background: true});
+      refreshBoard();
+      await pull;
+      refreshBoard();
+    }
+  } finally {
+    pullingIncomingCharts = false;
   }
-  const failed = todo.filter(p => flowErrors.has(p.id)).length;
-  toast(failed ? `${failed} chart${failed > 1 ? 's' : ''} could not be pulled. Open them to see why.` : 'Charts pulled. Confirm each one to score it.');
 }
 
 /* ===== Cohere on the board: shift handoff and "Ask the board" =====
    The backend only sees this snapshot of what the board shows now; probabilities come from the trained model. */
 function boardSnapshot() {
-  return patients.map(p => {
+  return patients.filter(isOnActiveRoster).map(p => {
     const h = elapsedHours(p), a = p.prediction?.model?.kind === 'mock' ? null : visibleAssessment(p, h), r = repeatStatus(p, h), f = rosterFlag(p, h), na = nextAction(p, h);
     const cat = a ? assessmentCategory(a) : null;
     const prev = p.seen?.probability ?? null;
@@ -503,7 +537,7 @@ const tropKey = (p, h) => JSON.stringify(visibleTroponins(p, h).map(o => o.id));
 function queueWatch() {
   if (watchOff) return;
   patients.forEach(p => {
-    if (!p.extraction || !p.confirmed) return;
+    if (!isOnActiveRoster(p) || !p.extraction || !p.confirmed) return;
     const h = elapsedHours(p), key = tropKey(p, h);
     if (p.watchBase === undefined) { p.watchBase = key; return; }          // first sighting: baseline, no call
     if (p.watchBase === key || watchQueue.some(q => q.id === p.id)) return;
@@ -526,6 +560,7 @@ async function runWatch() {
     const p = patients.find(x => x.id === id);
     if (!p) continue;
     const snap = boardSnapshot().find(x => x.id === id);
+    if (!snap) continue;
     p.insight = {key, loading: true};
     refreshBoard();
     try {
@@ -613,39 +648,6 @@ async function toggleMic() {
   } catch (e) { toast(e.message); }
   finally { mic = null; setMic('idle'); }
 }
-
-/* ===== Shift replay: plays the clock forward so results arrive, flags fire and the watcher runs ===== */
-const REPLAY_STEP_MIN = 10, REPLAY_EVERY_MS = 1500;
-let replay = null;   // {timer, startOffset}
-function replayLabel() {
-  if (!replay) return '▶ Replay shift';
-  return `❚❚ Pause · +${minutesLabel((clockOffsetMs - replay.startOffset) / 3.6e6)}`;
-}
-function paintReplay() {
-  const b = document.getElementById('replayBtn');
-  if (b) { b.textContent = replayLabel(); b.classList.toggle('playing', !!replay); b.setAttribute('aria-pressed', String(!!replay)); }
-}
-function stepReplay() {
-  setClockOffset(clockOffsetMs + REPLAY_STEP_MIN * 60000);
-  refreshBoard();
-  announceNewResults();
-  queueWatch();
-  paintReplay();
-  if (patients.every(p => (elapsedHours(p) ?? Infinity) >= WINDOW_HOURS)) { stopReplay(); toast('Replay finished: every patient has passed the 6-hour window.'); }
-}
-function startReplay() {
-  if (replay) { stopReplay(); return; }
-  replay = {startOffset: clockOffsetMs, timer: setInterval(stepReplay, REPLAY_EVERY_MS)};
-  toast(`Replaying the shift: +${REPLAY_STEP_MIN} min every ${REPLAY_EVERY_MS / 1000} s. Click again to pause.`);
-  paintReplay();
-}
-function stopReplay() {
-  if (!replay) return;
-  clearInterval(replay.timer);
-  replay = null;
-  paintReplay();
-}
-
 
 /* ===== Patient header: the facts a clinician scans first, at a readable size ===== */
 const sexLabel = x => ({M: 'Male', F: 'Female'})[x] || x || '';

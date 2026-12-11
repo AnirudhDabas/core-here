@@ -89,11 +89,11 @@ function prioritizeChart(p) {
   if(!entries.length)return;
   const section=document.createElement('section');
   section.className='review-priorities';
-  section.innerHTML='<h3>Review first</h3><p>Check each selected value against its source.</p>';
+  section.innerHTML='<h3>Review first</h3>';
   for(const {row,fields,reason} of entries.sort((a,b)=>a.priority-b.priority)) {
     const label=document.createElement('small');
     label.className='priority-reason';label.textContent=reason;
-    row.querySelector('.input-control').prepend(label);
+    row.querySelector('.input-control').append(label);
     const evidence=row.querySelector('.input-evidence');
     for(const button of evidence.querySelectorAll('[data-fact]')) {
       const fact=factsOf(p).find(f=>f.id===button.dataset.fact);

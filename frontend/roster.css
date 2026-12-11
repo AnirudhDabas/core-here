@@ -10,10 +10,10 @@
 /* ---- fit the wider roster ---- */
 table.roster th,table.roster td{padding-left:14px;padding-right:14px}
 table.roster th:first-child,table.roster td:first-child{padding-left:22px}
-table.roster td:nth-child(3){max-width:150px;white-space:normal;line-height:1.4}
+table.roster td:nth-child(4){max-width:150px;white-space:normal;line-height:1.4}
 table.roster td:last-child{padding-right:22px}
 table.roster td:first-child{min-width:280px;max-width:320px;white-space:normal}
-table.roster td:nth-child(5){white-space:normal;max-width:150px}
+table.roster td:nth-child(3){white-space:normal;max-width:150px}
 .roster-flag{white-space:normal;border-radius:8px}
 .win{min-width:112px}
 .table-wrap{overflow-x:auto}
@@ -104,7 +104,7 @@ table.roster tbody tr{cursor:pointer}
 table.roster tbody tr:hover td{background:#fafcf8}
 table.roster tr.has-new:hover td{background:#fff5f2}
 table.roster td:first-child{min-width:300px;max-width:380px}
-table.roster td:nth-child(3){max-width:none;white-space:nowrap}
+table.roster td:nth-child(4){max-width:none;white-space:nowrap}
 table.roster .mini-avatar{width:32px;height:32px;border-radius:9px}
 .inline-meta{display:inline!important;font-size:11px;color:var(--muted);margin-left:4px}
 .concern{display:block;font-size:11px;color:#5d6b67;margin-top:1px}
@@ -202,11 +202,11 @@ table.roster td:first-child{min-width:250px;max-width:320px}
 @media(prefers-reduced-motion:reduce){.care-status.red .cs-dot{animation:none}}
 @media(max-width:1350px){table.roster td:first-child{min-width:215px}table.roster td:nth-child(2){min-width:0}.care-status .cell-sub{max-width:140px}}
 /* keep the six-column board within the screen */
-table.roster td:nth-child(4){white-space:normal;max-width:165px}
-table.roster td:nth-child(4) .cell-sub{line-height:1.3}
+table.roster td:nth-child(5){white-space:normal;max-width:165px}
+table.roster td:nth-child(5) .cell-sub{line-height:1.3}
 .next-action{max-width:190px}
 .win{min-width:130px}
-@media(max-width:1350px){.next-action{max-width:150px}.win{min-width:104px}table.roster td:nth-child(4){max-width:140px}table.roster td:nth-child(5){max-width:120px}table.roster th,table.roster td{padding-left:10px;padding-right:10px}table.roster td:first-child{padding-left:16px}}
+@media(max-width:1350px){.next-action{max-width:150px}.win{min-width:104px}table.roster td:nth-child(5){max-width:140px}table.roster td:nth-child(3){max-width:120px}table.roster th,table.roster td{padding-left:10px;padding-right:10px}table.roster td:first-child{padding-left:16px}}
 @media(max-width:1350px){.care-status .cell-sub{max-width:116px}.next-action{max-width:140px}}
 @media(max-width:1350px){table.roster td:first-child{min-width:200px}}
 
@@ -229,7 +229,37 @@ table.roster td:nth-child(4) .cell-sub{line-height:1.3}
 .cs-empty{margin-top:0}
 .recent-status{display:inline-block;width:6px;height:6px;border-radius:50%;margin-right:5px;vertical-align:1px;background:#a5bbb1}
 .recent-status.amber{background:#e0b25e} .recent-status.blue{background:#8fb8e0} .recent-status.green{background:#8fd0a8} .recent-status.violet{background:#c0a6ec} .recent-status.red{background:#f08a7c}
-.recent small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:150px}
+/* Let patient names, locations and care status share the available sidebar width. */
+.sidebar .recent { box-sizing: border-box; max-width: 100%; }
+.sidebar .recent-details {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  line-height: 1.35;
+}
+.sidebar .recent small {
+  margin-top: 2px;
+  white-space: normal;
+}
+
+@media (min-width: 751px) {
+  .sidebar { overflow-y: auto; }
+}
+@media (min-width: 751px) and (max-width: 1100px) {
+  body:not(.sb-collapsed) .sidebar .brand { gap: 6px; padding-left: 0; }
+  body:not(.sb-collapsed) .sidebar .brand .label { font-size: 21px; white-space: nowrap; }
+  .sidebar .recent { padding-inline: 6px; gap: 8px; }
+}
+@media (max-width: 750px) {
+  .sidebar { flex-wrap: wrap; gap: 8px 16px; }
+  .sidebar .brand { padding: 0; white-space: nowrap; }
+  .sidebar #sidebarNav { display: flex; flex-wrap: wrap; gap: 4px; }
+  .sidebar .side-link { width: auto; gap: 6px; }
+}
+@media (max-width: 480px) {
+  .sidebar #sidebarNav { flex-basis: 100%; margin-left: 0; }
+  .sidebar .side-link { flex: 1; justify-content: center; min-height: 44px; }
+}
 
 /* agent actions */
 .ask-actions{margin:4px 0 8px;border:1px solid #d9e6dc;border-radius:10px;background:#fff;overflow:hidden;max-width:760px}
@@ -270,8 +300,6 @@ table.roster td:nth-child(4) .cell-sub{line-height:1.3}
 .ask-mic[data-state="listening"]{background:#fdeceb;border-color:#e9a79d;color:#b23a2c;box-shadow:0 0 0 calc(var(--lvl) * 6px) #b23a2c33}
 .ask-mic[data-state="listening"]::after{content:'';position:absolute;top:4px;right:4px;width:6px;height:6px;border-radius:50%;background:#d23b2a;animation:flagPulse 1.2s ease-in-out infinite}
 .ask-mic[data-state="working"]{opacity:.6;cursor:progress}
-/* replay */
-.button.replay.playing{background:#fdf6e6;border-color:#efd9a8;color:#7a4f12;font-variant-numeric:tabular-nums}
 @media(prefers-reduced-motion:reduce){.ask-mic[data-state="listening"]::after{animation:none}}
 
 /* ===== Form controls: one consistent look across every page ===== */
@@ -366,3 +394,27 @@ input[type=range]{accent-color:var(--brand)}
 .pv-sugg-btns .button,.pv-sugg>.button{margin:0}
 .pv-sugg>.button{margin-top:8px}
 @media(max-width:640px){.pv-body{grid-template-columns:1fr}.pv-qr svg{margin:auto}.pv-answers{grid-template-columns:1fr}}
+table.roster .risk-reason { display: block; margin-top: 4px; min-width: 8rem; white-space: normal; line-height: 1.4; }
+
+/* Size the roster to its panel, including when the sidebar is expanded. */
+#directoryRows { container-type: inline-size; }
+#directoryRows table { table-layout: fixed; width: 100%; min-width: 56rem; }
+#directoryRows th, #directoryRows td {
+  min-width: 0;
+  max-width: none;
+  padding-inline: clamp(6px, 0.85cqw, 14px);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+#directoryRows th:first-child { width: 24%; }
+#directoryRows th:nth-child(2) { width: 15%; }
+#directoryRows th:nth-child(3) { width: 17%; }
+#directoryRows .win, #directoryRows .risk-reason { min-width: 0; }
+#directoryRows .win-top { flex-wrap: wrap; gap: 2px 6px; }
+#directoryRows :is(.person, .care-status, .cs-pill, .next-action, .trop, .badge) {
+  max-width: 100%;
+  white-space: normal;
+}
+#directoryRows .person > span:last-child { min-width: 0; }
+
+#directoryRows .table-wrap { max-width:100%; overflow-x:auto; }

@@ -481,5 +481,135 @@
     "ecg": "coded encounter tables",
     "respiratory_rate": "coded encounter tables"
   },
-  "note_sha256": "d093c406150e344c2150b9cb991b5b7b73ee1f2990d33027ac944c3b004b5f5b"
+  "note_sha256": "d093c406150e344c2150b9cb991b5b7b73ee1f2990d33027ac944c3b004b5f5b",
+  "history": {
+    "patient_id": "shah-demo",
+    "transport": "local",
+    "fictional": true,
+    "sex": "M",
+    "items": [
+      {
+        "id": "h-cond-pad",
+        "kind": "condition",
+        "label": "Peripheral arterial disease",
+        "value": null,
+        "unit": "",
+        "text": "",
+        "date": "2023-04-03",
+        "date_meaning": "recorded since",
+        "source": "Condition/cond-pad"
+      },
+      {
+        "id": "h-cond-ckd",
+        "kind": "condition",
+        "label": "Chronic kidney disease stage G3b",
+        "value": null,
+        "unit": "",
+        "text": "",
+        "date": "2021-09-15",
+        "date_meaning": "recorded since",
+        "source": "Condition/cond-ckd"
+      },
+      {
+        "id": "h-cond-dyslipidemia",
+        "kind": "condition",
+        "label": "Dyslipidemia",
+        "value": null,
+        "unit": "",
+        "text": "",
+        "date": "2012-06-20",
+        "date_meaning": "recorded since",
+        "source": "Condition/cond-dyslipidemia"
+      },
+      {
+        "id": "h-cond-t2dm",
+        "kind": "condition",
+        "label": "Type 2 diabetes mellitus",
+        "value": null,
+        "unit": "",
+        "text": "",
+        "date": "2011-05-01",
+        "date_meaning": "recorded since",
+        "source": "Condition/cond-t2dm"
+      },
+      {
+        "id": "h-cond-htn",
+        "kind": "condition",
+        "label": "Hypertension",
+        "value": null,
+        "unit": "",
+        "text": "",
+        "date": "2009-02-10",
+        "date_meaning": "recorded since",
+        "source": "Condition/cond-htn"
+      },
+      {
+        "id": "h-ecg-2025-12",
+        "kind": "ecg",
+        "label": "12-lead ECG",
+        "value": null,
+        "unit": "",
+        "text": "Normal sinus rhythm at 78 beats/min. T-wave inversions and pathological Q waves. No ST-segment elevation or depression.",
+        "date": "2025-12-02",
+        "date_meaning": "performed",
+        "source": "DiagnosticReport/ecg-2025-12"
+      },
+      {
+        "id": "h-creat-2026-09",
+        "kind": "lab",
+        "label": "Creatinine",
+        "value": 178.0,
+        "unit": "µmol/L",
+        "text": "",
+        "date": "2026-09-18",
+        "date_meaning": "collected",
+        "source": "Observation/creat-2026-09"
+      },
+      {
+        "id": "h-creat-2026-06",
+        "kind": "lab",
+        "label": "Creatinine",
+        "value": 172.0,
+        "unit": "µmol/L",
+        "text": "",
+        "date": "2026-06-11",
+        "date_meaning": "collected",
+        "source": "Observation/creat-2026-06"
+      },
+      {
+        "id": "h-trop-2025-12",
+        "kind": "lab",
+        "label": "High-sensitivity troponin I",
+        "value": 31.0,
+        "unit": "ng/L",
+        "text": "",
+        "date": "2025-12-02",
+        "date_meaning": "collected",
+        "source": "Observation/trop-2025-12"
+      },
+      {
+        "id": "h-creat-2025-12",
+        "kind": "lab",
+        "label": "Creatinine",
+        "value": 164.0,
+        "unit": "µmol/L",
+        "text": "",
+        "date": "2025-12-02",
+        "date_meaning": "collected",
+        "source": "Observation/creat-2025-12"
+      },
+      {
+        "id": "h-enc-2025-12",
+        "kind": "encounter",
+        "label": "Emergency visit",
+        "value": null,
+        "unit": "",
+        "text": "Dizziness. Discharged home",
+        "date": "2025-12-02",
+        "date_meaning": "visit date",
+        "source": "Encounter/enc-2025-12"
+      }
+    ],
+    "warnings": []
+  }
 }
