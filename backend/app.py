@@ -8,6 +8,7 @@ The UI is served at http://localhost:8000/ and the interactive API docs at http:
 from __future__ import annotations
 
 import mimetypes
+import os
 from pickle import UnpicklingError
 
 from fastapi import FastAPI, HTTPException, Request
@@ -267,6 +268,9 @@ def voice_prediction(body: CasePredictionRequest, request: Request) -> CasePredi
 # Last, so the API routes above win. Serves frontend/index.html at "/".
 app.include_router(voice_router)
 app.include_router(assessment_router)
+if os.environ.get("SIX_HOURS_INTELLIGENCE_LAB") == "1":
+    from evaluation.lab.server import router as lab_router
+    app.include_router(lab_router)
 # Windows may register .mjs as plain text, which browsers reject for module imports.
 mimetypes.add_type("text/javascript", ".mjs")
 app.mount("/", StaticFiles(directory=REPO_ROOT / "frontend", html=True), name="frontend")

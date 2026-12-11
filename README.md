@@ -23,6 +23,10 @@ On Windows, after installing the environment below, run `./start-preview.ps1` fr
 
 The rail on desktop becomes a bottom dock on mobile. Open the motion-responsive ribbon or press Ctrl+K (⌘K on Mac) to speak or type. The microphone starts only after pressing Start recording. Under Evidence, tap a plotted measurement or use the selector to see its exact source. On supported touch devices, Demo tools includes an opt-in tilt response. Reduced-motion preferences freeze the ribbon and disable transitions.
 
+## Intelligence Lab
+
+The optional **Intelligence Lab** lets developers replay a synthetic voice correction, inspect evidence dependencies, compare Command A+ with North Experimental, and exercise six isolated failures. Enable it locally with `SIX_HOURS_INTELLIGENCE_LAB=1` and open `/developer`. [Setup, receipts and 60-second demo](docs/INTELLIGENCE_LAB.md)
+
 ## Review a change in evidence
 
 Chart places conflicting values, missing inputs and excluded extractions first, with the editable value and source together. After scoring, it also flags the active model’s strongest contributions. Evidence opens on the six-hour record. Move **Evidence available by** to arrival or a later point to see the measurements reported by then. A collected sample can still be pending.

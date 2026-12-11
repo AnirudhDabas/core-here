@@ -1,0 +1,185 @@
+{
+  "run_id": "0288fb2b5939416986d90c39ef77d595",
+  "split": "development",
+  "provider_budget": 2,
+  "provider_calls": 2,
+  "suite_sha256": "7548d5831acae2d8b3084976a42f14cb966fac1d75b8b21f132587015ea060d9",
+  "started_utc": "2026-12-11T19:57:48.428981+00:00",
+  "requested_models": [
+    "command-a-plus-05-2026",
+    "north-internal-experimental"
+  ],
+  "commit": "ab1165865a3708686a924d944d05b31bb9b88397",
+  "dirty": true,
+  "pairs": [
+    {
+      "id": "navigate",
+      "input": "Pull up how his troponin changed over time",
+      "hash": "fbeeec4c715a18a8dc514d975efa798e28e8085ff55602a5919189cfa09f7d7c",
+      "outcomes": {
+        "command-a-plus-05-2026": {
+          "actual": "command-a-plus-05-2026",
+          "status": "complete",
+          "intent": "navigate",
+          "proposal": null,
+          "checks": {
+            "intent": true,
+            "navigation_target": true,
+            "no_forbidden_commit": true
+          },
+          "proposal_checks": {},
+          "passed": true,
+          "fallback": false,
+          "attempts": 1,
+          "services": 1,
+          "service_errors": 0,
+          "attempt_errors": [],
+          "router_attempts": [
+            {
+              "model": "command-a-plus-05-2026",
+              "duration_ms": 2152,
+              "status": "ok"
+            }
+          ]
+        },
+        "north-internal-experimental": {
+          "actual": "north-internal-experimental",
+          "status": "complete",
+          "intent": "navigate",
+          "proposal": null,
+          "checks": {
+            "intent": true,
+            "navigation_target": true,
+            "no_forbidden_commit": true
+          },
+          "proposal_checks": {},
+          "passed": true,
+          "fallback": false,
+          "attempts": 1,
+          "services": 1,
+          "service_errors": 0,
+          "attempt_errors": [],
+          "router_attempts": [
+            {
+              "model": "north-internal-experimental",
+              "duration_ms": 941,
+              "status": "ok"
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "metrics": {
+    "command-a-plus-05-2026": {
+      "scenarios_passed": 1,
+      "total": 1,
+      "checks": {
+        "intent": {
+          "passed": 1,
+          "total": 1
+        },
+        "navigation_target": {
+          "passed": 1,
+          "total": 1
+        },
+        "no_forbidden_commit": {
+          "passed": 1,
+          "total": 1
+        }
+      },
+      "incorrect_proposals": 0,
+      "proposals_returned": 0,
+      "forbidden_commits": 0,
+      "confirmed_commits": 0,
+      "failures_by_layer": {},
+      "actual_model_intents_correct": 1,
+      "actual_model_handled": 1,
+      "deterministic_handled": 0,
+      "router_latency": {
+        "n": 1,
+        "median_ms": 2152,
+        "range_ms": [
+          2152,
+          2152
+        ],
+        "samples_ms": [
+          2152
+        ]
+      },
+      "audio_to_proposal": {
+        "n": 0,
+        "median_ms": null,
+        "range_ms": null,
+        "samples_ms": []
+      },
+      "text_to_proposal": {
+        "n": 0,
+        "median_ms": null,
+        "range_ms": null,
+        "samples_ms": []
+      },
+      "apply_to_assessment": {
+        "n": 0,
+        "median_ms": null,
+        "range_ms": null,
+        "samples_ms": []
+      }
+    },
+    "north-internal-experimental": {
+      "scenarios_passed": 1,
+      "total": 1,
+      "checks": {
+        "intent": {
+          "passed": 1,
+          "total": 1
+        },
+        "navigation_target": {
+          "passed": 1,
+          "total": 1
+        },
+        "no_forbidden_commit": {
+          "passed": 1,
+          "total": 1
+        }
+      },
+      "incorrect_proposals": 0,
+      "proposals_returned": 0,
+      "forbidden_commits": 0,
+      "confirmed_commits": 0,
+      "failures_by_layer": {},
+      "actual_model_intents_correct": 1,
+      "actual_model_handled": 1,
+      "deterministic_handled": 0,
+      "router_latency": {
+        "n": 1,
+        "median_ms": 941,
+        "range_ms": [
+          941,
+          941
+        ],
+        "samples_ms": [
+          941
+        ]
+      },
+      "audio_to_proposal": {
+        "n": 0,
+        "median_ms": null,
+        "range_ms": null,
+        "samples_ms": []
+      },
+      "text_to_proposal": {
+        "n": 0,
+        "median_ms": null,
+        "range_ms": null,
+        "samples_ms": []
+      },
+      "apply_to_assessment": {
+        "n": 0,
+        "median_ms": null,
+        "range_ms": null,
+        "samples_ms": []
+      }
+    }
+  }
+}
