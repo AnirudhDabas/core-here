@@ -3,16 +3,17 @@
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#143d38"><title>bettER · Clinician workspace</title>
-<link rel="stylesheet" href="styles.css"><link rel="stylesheet" href="clinician-tools.css"><link rel="stylesheet" href="timeline.css"><link rel="stylesheet" href="better.css">
+<link rel="stylesheet" href="styles.css"><link rel="stylesheet" href="clinician-tools.css"><link rel="stylesheet" href="timeline.css"><link rel="stylesheet" href="better.css"><link rel="stylesheet" href="roster.css">
 <!-- api.js talks to the backend: POST /predict, /extract, /update and GET /chart/history. The earlier single-page UI is at legacy.html. -->
-<script src="api.js" defer></script><script src="cases.js" defer></script><script src="chart.js" defer></script><script src="clinician-tools.js" defer></script><script src="timeline.js" defer></script><script src="pages.js" defer></script><script src="workspace-voice.js" defer></script><script src="app.js" defer></script>
+<script src="api.js" defer></script><script src="cases.js" defer></script><script src="chart.js" defer></script><script src="clinician-tools.js" defer></script><script src="timeline.js" defer></script><script src="pages.js" defer></script><script src="workspace-voice.js" defer></script><script src="roster.js" defer></script><script src="app.js" defer></script>
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
 <aside class="sidebar">
-  <a class="brand" href="#" aria-label="bettER home"><span class="brand-mark">♥</span>bettER<span class="brand-dot">.</span></a>
+  <button class="collapse-btn" id="toggleSidebar" aria-controls="sidebarNav" aria-expanded="true" aria-label="Collapse sidebar" title="Collapse sidebar ( [ )"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="4.5" width="17" height="15" rx="3"/><path d="M9.5 4.5v15"/><path class="chev" d="M15.5 10l-2 2 2 2"/></svg></button>
+  <a class="brand" href="#" aria-label="bettER home"><span class="brand-mark">♥</span><span class="label">bettER</span><span class="brand-dot">.</span></a>
   <div class="practice">CLINICIAN WORKSPACE</div>
-  <nav aria-label="Main navigation"><button class="side-link active" id="patientsNav"><span aria-hidden="true">▦</span> My patients <span class="nav-count" id="patientCount">2</span></button><button class="side-link" id="settingsNav"><span aria-hidden="true">⚙</span> Settings</button></nav>
+  <nav aria-label="Main navigation" id="sidebarNav"><button class="side-link active" id="patientsNav" title="My patients"><span aria-hidden="true">▦</span><span class="label">My patients</span><span class="nav-count" id="patientCount">2</span></button><button class="side-link" id="settingsNav" title="Settings"><span aria-hidden="true">⚙</span><span class="label">Settings</span></button></nav>
   <div class="side-section">RECENT PATIENTS</div><div id="recentPatients"></div>
   <div class="sidebar-bottom"><div class="environment"><span class="status-dot"></span>Local demo workspace<small>Organizer scenario and fictional notes only</small></div><div class="clinician"><span class="avatar">AR</span><div><strong>Dr. A. Rao</strong><small>Emergency medicine</small></div></div></div>
 </aside>
