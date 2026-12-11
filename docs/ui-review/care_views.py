@@ -17,6 +17,7 @@ with sync_playwright() as pw:
     context.on("page", lambda p: p.on("pageerror", lambda e: errors.append(str(e))))
     physician = context.new_page()
     physician.goto(url)
+    physician.locator('#directoryRows [data-patient="shah-demo"]').click()
     physician.wait_for_function("typeof current==='function' && current()?.extraction")
     physician.locator('.view-switch summary').click()
     tabs = []

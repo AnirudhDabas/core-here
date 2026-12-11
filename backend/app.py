@@ -20,6 +20,7 @@ from extraction.update import apply_update
 from backend import board, chart, context, evidence, model, tables
 from backend import ccs_retrieval
 from backend.translate import router as translation_router
+from backend.watch import router as watch_router
 from backend.patient_view import router as patient_view_router
 from backend.mapping import facts_to_input
 from backend.assessment import router as assessment_router
@@ -33,6 +34,7 @@ from backend.schemas import (BriefResponse, CaseContext, ChartHistory, ClinicalI
 app = FastAPI(title="Dil API", version="0.1.0")
 app.include_router(translation_router)
 app.include_router(patient_view_router)
+app.include_router(watch_router)
 # The frontend is a static file (file:// or any local port), so allow any origin. No cookies are used.
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
 

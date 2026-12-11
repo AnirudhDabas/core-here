@@ -122,3 +122,5 @@ th {font-size:12px;color:var(--muted)}
 .sample-change b {font-variant-numeric:tabular-nums}
 .handoff .section-heading {margin-bottom:12px}
 .handoff textarea {display:block}
+
+.mast #watchLink{margin-left:auto;color:inherit;font-size:13px;text-underline-offset:3px}

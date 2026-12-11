@@ -17,6 +17,7 @@ with sync_playwright() as pw:
         errors=[]
         page.on('pageerror',lambda err:errors.append(str(err)))
         page.goto(os.getenv('APP_URL','http://127.0.0.1:8128'))
+        page.locator('#directoryRows [data-patient="shah-demo"]').click()
         page.wait_for_function("typeof current==='function' && current()?.extraction")
         page.locator('[data-tab=chart]').click()
         first=page.locator('.review-priorities')
@@ -48,6 +49,7 @@ with sync_playwright() as pw:
         comparison=page.locator('.revision-comparison').first
         assert '65' in comparison.inner_text() and '64' in comparison.inner_text()
         page.reload()
+        page.locator('#directoryRows [data-patient="shah-demo"]').click()
         page.wait_for_function("typeof current==='function' && current()?.confirmedReviews?.length===2")
         page.locator('[data-tab=history]').click()
         assert '65' in page.locator('.revision-comparison').first.inner_text()

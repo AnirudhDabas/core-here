@@ -1,0 +1,31 @@
+# Dil-agent judge walkthrough
+
+Start the development preview with `./start-preview.ps1` on Windows. Open the roster at [localhost:8128](http://127.0.0.1:8128/). Use the synthetic Shah encounter for the presentation. The walkthrough always scores the original challenge inputs, so it can be rehearsed without modifying a physician’s open chart.
+
+## A 90-second presentation
+
+| Time | On screen | Presenter |
+| --- | --- | --- |
+| 0–15 s | On the roster, drag the six-hour cutoff to arrival, then just past hour three. | “Shah arrived with shortness of breath and sweating, without chest pain. At arrival the chart contains a troponin of 185 ng/L. At three hours the repeat of 342 becomes available. This line connects his measurements.” |
+| 15–30 s | Open **Explore how Dil-agent works**, select **Chart**, then **Troponin · 342**. | “We’re assessing possible acute MI using the first six hours. Select a finding and you can read the sentence that produced it. In the physician workspace, the doctor reviews the mapped inputs.” |
+| 30–45 s | Open **Model scoring** and **Run Shah’s inputs**. | “The scorer returns the probability and each feature’s signed contribution. On this development build the probability is illustrative. The trained artifact and official evaluation are Ammielle’s part of the presentation.” |
+| 45–60 s | Open **Guideline evidence** and **Retrieve passages**. Open a returned source. | “Cohere embeds the case question, retrieves Canadian Cardiovascular Society passages and reranks them. The physician can check the wording and population before requesting cited review questions.” |
+| 60–77 s | Open **Confirmed updates**. In the recorded withdrawal scenario select **propose**, then the final **assessment**. | “Speech becomes editable text. A proposed correction waits for the physician. After confirmation the system keeps the history and refreshes the assessment. These steps and checks come from a recorded synthetic workflow.” |
+| 77–90 s | Open **Care team**, then **Explore Watch readings** and **Preview sample readings**. | “The nurse prepares a revision-linked handoff. The patient sees confirmed results in everyday language. Patients with Apple Watches can opt into a separate sharing session. These readings are illustrative and stay outside the MI calculation.” |
+
+The walkthrough supports keyboard arrows, chapter links and full screen. Retrieve passages before presenting if network latency is a concern, and leave that tab open. The retrieval and review buttons call the configured provider. Service failures remain visible. The roster shows the current browser chart, so use a fresh demo browser profile for the original two observations.
+
+## What each screen runs
+
+| Screen | Source and behavior |
+| --- | --- |
+| Six-hour graph | The roster uses the clinical timeline’s eligible, unretracted troponin observations in ng/L. Horizontal position is collection time. Availability controls when the result can appear. The playhead does not change the chart or rescore the patient. |
+| Chart | The inspectable quotes and extracted facts come from the saved Cohere extraction of the organizer’s synthetic Shah note. In the physician workspace, coded encounter tables and the patient record can supply mapped fields. |
+| Model | The walkthrough posts the saved inputs to the existing prediction API. Positive and negative bars show the active artifact’s signed contributions in log-odds. Development mode uses the mock. Approved mode displays an unavailable result when the selected artifact is missing. |
+| Evidence | The walkthrough calls the existing CCS search and review endpoints. The review endpoint validates citations to known passages and facts. Its output is a draft for the clinician. |
+| Revision | Scenario, router, stage, elapsed time, status and checks come from the exported evaluation traces. These are workflow checks on synthetic cases. Official model-performance reporting belongs to the HDN evaluation. |
+| Care and Watch | Patient and nurse workspaces share the physician’s browser-local case revision. The optional wearable viewer has a separate short-lived relay. Its measurements never enter the chart, the prediction payload or Cohere requests. |
+
+The two-stage architecture follows the challenge and handbook. Training and evaluation belong inside HDN. The exported artifact and schema run locally. Only synthetic scenarios are used in the hackathon walkthrough. Ammielle can add the final training description and official held-out results in the **Model development** disclosure when available.
+
+The screenshot and browser checks are in [the UI review directory](ui-review/judges/). The physical pairing procedure and remaining verification steps are in [the iPhone companion guide](../ios/DilWatchBridge/README.md).
