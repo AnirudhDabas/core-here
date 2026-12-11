@@ -105,9 +105,7 @@ class Worker:
 def configuration():
     try:
         artifact, source = current_model()
-        prediction = {"status": "ready", "name": source, "version": _fingerprint(artifact)} if artifact else {
-            "status": "unavailable", "name": None, "version": None,
-        }
+        prediction = prediction_configuration(artifact, source)
     except (OSError, TypeError, KeyError, ValueError):
         prediction = {"status": "unavailable", "reason": "artifact_load_error"}
     return {
@@ -120,6 +118,15 @@ def configuration():
         "collection_sha256": digest(json_text({key: ref.model_dump()
                                                for key, ref in guideline_collection().items()}).encode()),
     }
+
+
+def prediction_configuration(artifact, source):
+    if not artifact:
+        return {"status": "unavailable", "name": None, "version": None}
+    marker = " ".join((str(artifact.get("_note", "")), str((artifact.get("training") or {}).get("status", ""))))
+    if source == "mi_model_rounded.json" or "placeholder" in marker.casefold():
+        return {"status": "unavailable", "name": source, "reason": "placeholder_excluded", "version": None}
+    return {"status": "ready", "name": source, "version": _fingerprint(artifact)}
 
 
 def comparison(records):

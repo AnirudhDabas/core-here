@@ -6,7 +6,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from backend.app import app
-from evaluation.__main__ import HERE, ROUTERS, Worker, comparison, configuration
+from evaluation.__main__ import HERE, ROUTERS, Worker, comparison, configuration, prediction_configuration
 from evaluation.report import render
 from evaluation.scoring import score, sources_integral
 from evaluation.service import Services, failure, sanitize, usage
@@ -33,6 +33,22 @@ def test_only_safe_error_and_aggregate_usage_are_visible():
                                                                          private_reasoning="never record")))
     assert usage(reply) == {"tokens": {"input_tokens": 5, "output_tokens": 2}}
     assert usage(SimpleNamespace()) is None
+
+
+def test_known_placeholder_is_excluded_from_production_prediction_call(frozen, monkeypatch):
+    marker = {"_note": "PLACEHOLDER, with a simulated bootstrap"}
+    config = {**configuration(), "prediction": prediction_configuration(marker, "mi_model.json")}
+    assert config["prediction"]["reason"] == "placeholder_excluded"
+    monkeypatch.setattr("backend.app.current_model", lambda: (marker, "mi_model.json"))
+    case = frozen["cases"]["shah"]
+    result = Services(live=False, budget=0, config=config).perform(
+        {"stage": "predict", "baseline": False, "body": {
+            "case_id": case["id"], "case_revision": 1, "analysis_run_id": "prediction-check",
+            "facts": case["facts"], "observations": case["observations"],
+        }}, ROUTERS["command"], {},
+    )
+    assert result["body"]["status"] == "pending"
+    assert result["body"]["prediction"]["probability"] is None
 
 
 def test_evidence_references_require_current_facts_and_exact_spans():

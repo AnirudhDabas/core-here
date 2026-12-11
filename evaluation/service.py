@@ -3,7 +3,7 @@
 import asyncio
 import hashlib
 import re
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, nullcontext
 from datetime import datetime, timezone
 from time import perf_counter
 from types import SimpleNamespace
@@ -13,6 +13,7 @@ import httpx
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
+from backend import app as api
 from backend import assessment, evidence, voice, voice_answer, voice_intent, voice_provider
 from backend.app import app
 from backend.voice_guideline import guideline_collection
@@ -165,7 +166,9 @@ class Services:
                             for item in candidates})
             return pages
 
-        with (patch.object(voice_intent, "router_models", return_value=(router,)),
+        scorer = (patch.object(api, "current_model", return_value=(None, None))
+                  if stage == "predict" and self.config["prediction"]["status"] != "ready" else nullcontext())
+        with (scorer, patch.object(voice_intent, "router_models", return_value=(router,)),
               patch.object(voice, "provider", traced_provider),
               patch.object(assessment, "provider", traced_provider),
               patch.object(voice, "_setting", side_effect=lambda key, default: asr_name
