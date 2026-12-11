@@ -12,6 +12,7 @@
   const FEEL = {better: 'Better than on arrival', same: 'About the same as on arrival', worse: 'Worse than on arrival'};
   const LANGS = 'English · Français · Español · हिन्दी · ਪੰਜਾਬੀ · ગુજરાતી';
   let link = null, busy = false, failed = '';
+  let pain = null, painPhone = '', painEvery = '30', painBusy = false, painErr = '';
 
   const time = ms => new Date(ms).toLocaleTimeString([], {hour: 'numeric', minute: '2-digit'});
   async function getJSON(url, body) {
@@ -41,6 +42,7 @@
       const find = async () => (await getJSON('/patient-view/links')).find(l => l.patient_id === caseId) || null;
       link = await find(); failed = '';
       if (!link && create && record) { await getJSON('/patient-view/share', careBrief(record)); link = await find(); }
+      if (role === 'nurse') pain = (await getJSON('/pain-checks')).find(x => x.patient_id === caseId) || null;
     } catch (e) { failed = e.message; }
     finally { busy = false; }
     inject(true);
@@ -78,13 +80,71 @@
       ${said ? `<blockquote><small>In their words</small>${esc(said)}</blockquote>` : ''}${note ? `<blockquote><small>Note for the care team</small>${esc(note)}</blockquote>` : ''}
       <p class="fp-hint">Symptom answers go to the physician as suggestions to approve before the risk model uses them.</p></section>`;
   }
+  /* ---------- texts to the patient (nurse): pain check-ins and survey reminders ---------- */
+  const clock = ms => ms ? new Date(ms).toLocaleTimeString([], {hour: 'numeric', minute: '2-digit'}) : '';
+  let surveyEvery = '120';
+  const opts = (list, cur) => list.map(([v, l]) => `<option value="${v}" ${cur === v ? 'selected' : ''}>${l}</option>`).join('');
+  const PAIN_EVERY = [['30', 'Every 30 min'], ['15', 'Every 15 min'], ['60', 'Every hour'], ['2', 'Every 2 min (testing)']];
+  const SURVEY_EVERY = [['120', 'Every 2 hours'], ['60', 'Every hour'], ['240', 'Every 4 hours'], ['3', 'Every 3 min (testing)']];
+  const firstName = () => (String(record?.name || '').trim().split(/\s+/)[0] || '').replace(/^(mr|mrs|ms|dr)\.?$/i, '');
+  function painCard() {
+    const on = !!pain?.active, son = !!pain?.survey_on, anyOn = on || son, flags = pain?.flags || [];
+    const pts = typeof painPoints === 'function' ? painPoints(pain?.ratings) : [];
+    const sw = (id, checked, label) => `<button type="button" class="pc-switch" role="switch" aria-checked="${checked}" id="${id}" ${painBusy ? 'disabled' : ''}><span aria-hidden="true"></span>${checked ? 'On' : 'Off'}<b class="sr-only"> ${label}</b></button>`;
+    return `<section class="pain-card ${flags.length ? 'worry' : ''}" id="painCard" aria-labelledby="pcTitle">
+      <div class="pc-head"><div><h2 id="pcTitle">Texts to the patient</h2><small>${anyOn ? `Texting ${esc(pain.phone)}` : 'Text the patient to rate their chest pain, or to answer the bedside survey.'}</small></div></div>
+      ${anyOn ? '' : `<div class="pc-form"><label>Patient’s mobile <input type="tel" id="pcPhone" inputmode="tel" autocomplete="off" placeholder="${pain?.phone ? esc(pain.phone) + ' (on file)' : '416 555 0123'}" value="${esc(painPhone)}"></label></div>`}
+      <div class="pc-row"><div><strong>Pain check-ins</strong><small>${on ? `Rated 1–5 by text, every ${pain.interval_min} min${pain.next_at ? ' · next ' + clock(pain.next_at) : ''}` : 'Asks them to rate their chest pain from 1 (none or mild) to 5 (worst).'}</small></div>
+        ${on ? `<button type="button" class="pc-now" id="pcNow" ${painBusy ? 'disabled' : ''}>Send now</button>` : `<select id="pcEvery" aria-label="How often to send pain check-ins">${opts(PAIN_EVERY, painEvery)}</select>`}${sw('pcToggle', on, 'pain check-ins')}</div>
+      <div class="pc-row"><div><strong>Survey reminders</strong><small>${son ? `Link to the bedside survey every ${pain.survey_every_min >= 60 ? pain.survey_every_min / 60 + ' h' : pain.survey_every_min + ' min'}${pain.survey_next_at ? ' · next ' + clock(pain.survey_next_at) : ''}${pain.survey_last_sent_at ? ' · last sent ' + clock(pain.survey_last_sent_at) : ''}. Skipped if they answered recently.` : 'Texts a link to the bedside survey if they haven’t answered recently.'}</small></div>
+        ${son ? `<button type="button" class="pc-now" id="pcSurveyNow" ${painBusy ? 'disabled' : ''}>Send now</button>` : `<select id="pcSurveyEvery" aria-label="How often to send survey reminders">${opts(SURVEY_EVERY, surveyEvery)}</select>`}${sw('pcSurveyToggle', son, 'survey reminders')}</div>
+      ${flags.length ? `<p class="fp-flags"><strong>Check first:</strong> ${esc(flags.join(' · '))}</p>` : ''}
+      ${pain?.phone ? `<div class="pc-call ${pain.call_suggested ? 'urgent' : ''}"><div>${pain.call_suggested ? '<strong>No answer by text. Call the patient?</strong>' : '<strong>Call the patient</strong>'}
+        <small>${pain.calls?.length ? `Last call started ${clock(pain.calls.at(-1))}. ` : ''}Opens the call on this laptop through the paired iPhone; click Call to dial. Text replies don’t show here, so check the phone too.</small></div>
+        <button type="button" class="pc-call-btn" id="pcCall" ${painBusy ? 'disabled' : ''}>📞 Call ${esc(pain.phone)}</button></div>${pain.call_error ? `<p class="feel-err">Call not started: ${esc(pain.call_error)}</p>` : ''}` : ''}
+      ${painErr ? `<p class="feel-err">${esc(painErr)}</p>` : ''}${on && pain.last_send_error ? `<p class="feel-err">Last pain text not sent: ${esc(pain.last_send_error)}</p>` : ''}${son && pain.survey_error ? `<p class="feel-err">Survey reminder: ${esc(pain.survey_error)}</p>` : ''}
+      ${typeof painNotesMarkup === 'function' ? painNotesMarkup(pain?.ratings, {limit: 4}) : ''}
+      ${pts.length ? painChartMarkup(pts) : on ? `<p class="fp-hint">No replies yet${pain.last_sent_at ? ' · last text ' + clock(pain.last_sent_at) : ''}.</p>` : ''}
+      ${pain?.sender === 'log' && anyOn ? '<p class="fp-hint">This computer can’t send texts, so they are only recorded.</p>' : ''}</section>`;
+  }
+  async function painAction(kind) {
+    painBusy = true; painErr = ''; inject(true);
+    const base = '/pain-checks/' + encodeURIComponent(caseId);
+    try {
+      if ((kind === 'start' || kind === 'survey-on' || kind === 'survey-now') && !link && record) {   // check-ins and reminders link to the visit page
+        await getJSON('/patient-view/share', careBrief(record)); link = (await getJSON('/patient-view/links')).find(l => l.patient_id === caseId) || null;
+      }
+      if (kind === 'start') pain = await getJSON(base, {phone: painPhone, interval_min: Number(painEvery), first_name: firstName(), bed: record?.bed || '', send_now: true});
+      else if (kind === 'survey-on' || kind === 'survey-off' || kind === 'survey-now') {
+        pain = await getJSON(base + '/survey', {on: kind !== 'survey-off', phone: pain?.active || pain?.survey_on ? '' : painPhone,
+          every_min: kind === 'survey-now' ? pain.survey_every_min : Number(surveyEvery), first_name: firstName(), bed: record?.bed || '', send_now: true});
+      } else pain = await getJSON(base + '/' + kind, {});
+      painPhone = '';
+    } catch (e) { painErr = e.message; }
+    finally { painBusy = false; inject(true); }
+  }
+  root.addEventListener('click', e => {
+    if (e.target.closest('#pcToggle')) painAction(pain?.active ? 'stop' : 'start');
+    if (e.target.closest('#pcNow')) painAction('send-now');
+    if (e.target.closest('#pcSurveyToggle')) painAction(pain?.survey_on ? 'survey-off' : 'survey-on');
+    if (e.target.closest('#pcSurveyNow')) painAction('survey-now');
+    if (e.target.closest('#pcCall')) painAction('call');
+  });
+  root.addEventListener('input', e => { if (e.target.id === 'pcPhone') painPhone = e.target.value; });
+  root.addEventListener('change', e => { if (e.target.id === 'pcEvery') painEvery = e.target.value; if (e.target.id === 'pcSurveyEvery') surveyEvery = e.target.value; });
+
   function inject(force = false) {
     if (!record) return;
     const exists = document.getElementById(role === 'patient' ? 'feelCard' : 'fromPatient');
     if (exists && !force) return;
     exists?.remove();
     if (role === 'patient') document.querySelector('.patient-grid')?.insertAdjacentHTML('afterend', patientCard());
-    else document.querySelector('.nurse-head')?.insertAdjacentHTML('afterend', nurseCard());
+    else {
+      const focusId = document.activeElement?.id, sel = focusId === 'pcPhone' ? [document.activeElement.selectionStart, document.activeElement.selectionEnd] : null;
+      document.getElementById('painCard')?.remove();
+      document.querySelector('.nurse-head')?.insertAdjacentHTML('afterend', nurseCard() + painCard());
+      if (focusId === 'pcPhone') { const i = document.getElementById('pcPhone'); i?.focus(); if (sel) i?.setSelectionRange(...sel); }
+    }
   }
   if (role === 'patient') {
     // One patient page for every route in (this menu item or the QR code): open it once the shared link exists.

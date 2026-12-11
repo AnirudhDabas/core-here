@@ -121,8 +121,19 @@ function flagMarkup(f) {
   return f ? `<span class="roster-flag ${f.kind}"><span class="flag-dot" aria-hidden="true"></span>${escapeHtml(f.text)}</span>` : '';
 }
 
+/* What the patient has told us, as a sort key only: it never changes the model's estimate.
+   3: severe pain or a warning sign by text, voice or note · 2: pain rising, or no reply to check-ins
+   1: a flag from the bedside survey (feels worse, chest pain now, breathless, faint) · 0: nothing reported. */
+function patientConcern(p) {
+  const flags = p.painCheck?.flags || [];
+  if (flags.some(f => /^(Severe|Said by voice|In their note)/.test(f))) return 3;
+  if (flags.length) return 2;
+  const s = (p.patientSurveys || []).at(-1);
+  return s?.flags?.length ? 1 : 0;
+}
+
 /* Sorting */
-const ROSTER_SORTS = [['estimate', 'Highest estimate'], ['new', 'New results first'], ['troponin', 'Repeat troponin due'], ['window', 'Longest since arrival']];
+const ROSTER_SORTS = [['estimate', 'Highest estimate'], ['new', 'New results first'], ['patient', 'Patient concerns first'], ['troponin', 'Repeat troponin due'], ['window', 'Longest since arrival']];
 let rosterSort = 'estimate';
 function sortRoster(rows) {
   const h = new Map(rows.map(p => [p.id, elapsedHours(p)]));
@@ -131,6 +142,7 @@ function sortRoster(rows) {
   const due = p => { const r = repeatStatus(p, h.get(p.id)); return r.state === 'overdue' ? -1000 + r.dueIn : r.state === 'due' ? r.dueIn : 1000; };
   const since = p => h.get(p.id) ?? -1;
   const cmp = {
+    patient: (a, b) => patientConcern(b) - patientConcern(a) || est(b) - est(a),
     estimate: (a, b) => est(b) - est(a) || fresh(b) - fresh(a) || since(b) - since(a),
     new: (a, b) => fresh(b) - fresh(a) || est(b) - est(a),
     troponin: (a, b) => due(a) - due(b) || est(b) - est(a),
