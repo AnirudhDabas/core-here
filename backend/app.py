@@ -20,7 +20,6 @@ from extraction.update import apply_update
 from backend import board, chart, confidence, context, evidence, model, nursing, tables, web_search
 from backend import ccs_retrieval
 from backend.translate import router as translation_router
-from backend.watch import router as watch_router
 from backend.patient_view import router as patient_view_router
 from backend import pain_checks
 from backend.mapping import facts_to_input
@@ -35,7 +34,6 @@ from backend.schemas import (BriefResponse, CaseContext, ChartHistory, ClinicalI
 app = FastAPI(title="Dil API", version="0.1.0")
 app.include_router(translation_router)
 app.include_router(patient_view_router)
-app.include_router(watch_router)
 app.include_router(pain_checks.router)
 
 

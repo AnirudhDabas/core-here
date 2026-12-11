@@ -356,8 +356,3 @@ a.pull:hover {background:#e7ede4}
   #roleSwitch .role-switch {width:100%}
   #roleSwitch .role {flex:1;text-align:center}
 }
-
-.mast #watchLink{margin-left:auto;color:inherit;font-size:13px;text-underline-offset:3px}
-
-/* "Watch readings" (from main) and the role switch sit together on the right */
-.mast #watchLink:not([hidden]) ~ #roleSwitch {margin-left:16px}

@@ -1,8 +1,6 @@
 """Rehearse the judge walkthrough using disposable browser contexts and synthetic samples."""
 import os
-from datetime import datetime, timezone
 from pathlib import Path
-from uuid import uuid4
 
 from playwright.sync_api import sync_playwright
 
@@ -24,16 +22,12 @@ with sync_playwright() as pw:
             assert page.evaluate("document.documentElement.scrollWidth<=innerWidth+1"), name
 
         page.goto(base)
-        graph = page.locator("six-hour-window")
-        page.wait_for_function("document.querySelectorAll('.w-point').length===2")
+        shah = page.locator('#directoryRows [data-patient="shah-demo"]')
+        shah.wait_for()
         capture("landing")
-        graph.locator("input").fill("0")
-        assert "185" in graph.inner_text() and "342" not in graph.inner_text()
-        graph.locator("button").click()
-        page.wait_for_function("Number(document.querySelector('six-hour-window input').value)>0.05")
-        graph.locator("button").click()
-        graph.locator("input").fill("6")
-        page.locator(".window-intro a").click()
+        shah.click()
+        page.locator('.view-switch summary').click()
+        page.get_by_role('link', name='How it works').click()
         capture("map")
         page.locator('.map-node[href="#chart"]').click()
         page.get_by_role("button", name="Troponin · 342", exact=False).click()
@@ -56,27 +50,8 @@ with sync_playwright() as pw:
         assert page.locator(".trace-result strong").count() == 2
         capture("revision")
         page.locator("#next").click()
-        page.locator(".watch-route a").click()
-        assert page.locator("#measurement").inner_text() == "—"
-        page.locator("#preview").click()
-        assert "Illustrative" in page.locator("#source").inner_text()
-        page.locator("[data-kind=respiratory_rate]").click()
-        assert "breaths per minute" in page.locator("#unit").inner_text()
-        page.locator("[data-kind=heart_rate]").click()
-        capture("watch")
-        page.locator("#pair").click()
-        page.get_by_text("Waiting for the iPhone", exact=True).wait_for()
-        assert page.locator("#measurement").inner_text() == "—"
-        path, writer = page.locator("#pairing").input_value().split("#")
-        headers = {"Authorization": "Bearer " + writer}
-        row = {"kind":"heart_rate", "id":str(uuid4()), "value":73, "taken_at":datetime.now(timezone.utc).isoformat()}
-        assert page.request.post(path+"/samples", headers=headers, data={"readings":[row]}).ok
-        page.get_by_text("Receiving Watch readings", exact=True).wait_for()
-        assert page.locator("#measurement").inner_text() == "73"
-        page.locator("#stop").click()
-        page.get_by_text("Sharing ended", exact=True).wait_for()
-        assert page.request.post(path+"/samples", headers=headers, data={"readings":[]}).status == 404
+        assert page.locator(".care-routes a").count() == 3
         page.context.close()
     browser.close()
 assert not errors, errors
-print("Completed desktop and mobile walkthrough, cutoff playback, active scoring and synthetic relay round trips.")
+print("Completed desktop and mobile walkthrough, active scoring and care-team navigation.")

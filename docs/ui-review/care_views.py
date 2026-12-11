@@ -39,7 +39,6 @@ with sync_playwright() as pw:
     patient,nurse = tabs
     patient.wait_for_url("**/patient.html?t=*")
     assert "not ready to share" in patient.locator('.result').inner_text()
-    assert patient.locator('a[href="watch.html"]').count() == 1
     assert "185" not in patient.locator('main').inner_text()
     nurse.get_by_role("button", name="Prepare handoff").click()
     assert "confirmation pending" in nurse.locator('.nurse-content .ledger h2').inner_text()

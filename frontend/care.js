@@ -109,7 +109,6 @@ function paintQuestions() {
   document.querySelector('#showQuestions').disabled = !count;
 }
 function draw() {
-  document.querySelector('#watchLink').hidden = false;
   const openDetails = [...root.querySelectorAll('details')].filter(d=>d.open).map(d=>d.querySelector('summary')?.textContent);
   const focused = document.activeElement;
   const editing = ['personalQuestion','escNote','voiceText'].includes(focused.id) || focused.id?.startsWith('vf-') || (['request','bedside'].includes(focused.id) && record?.revision===handoffRevision);
@@ -137,7 +136,6 @@ function resetDraft() {
   bedsideText = '';
 }
 function unavailable(message) {
-  document.querySelector('#watchLink').hidden = true;
   record = null;
   lastSnapshot = null;
   resetDraft();

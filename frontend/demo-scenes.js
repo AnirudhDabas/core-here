@@ -96,7 +96,7 @@ const scenes = [
     'One encounter · three perspectives',
     'Who needs to know what next?',
     'The physician reviews the estimate. The nurse prepares a handoff. The patient gets a plain-language brief with space for questions.',
-    'Back in Shah’s original encounter, switch from physician to nurse to patient. The nurse needs confirmed findings and a clear request for the next shift. Shah needs language he can use and a way to raise questions. A patient with a compatible Apple Watch can choose to share observations through the Health workflow. The optional watch preview uses synthetic readings.',
+    'Back in Shah’s original encounter, switch from physician to nurse to patient. The nurse needs confirmed findings and a clear request for the next shift. Shah needs language he can use and a way to raise questions.',
   ],
   [
     'bedside',

@@ -1,6 +1,6 @@
 # Dil
 
-[Interactive judge walkthrough and 90-second demo](docs/JUDGES_WALKTHROUGH.md) · [Apple Watch companion setup](ios/DilWatchBridge/README.md)
+[Interactive judge walkthrough and 90-second demo](docs/JUDGES_WALKTHROUGH.md)
 
 
 A physician workspace for the Canada–India AI Hackathon's synthetic Mr. Shah case. Risk opens with the MI estimate, its leading model contributions, timed troponin measurements, ECG findings and renal history. Tap a finding to inspect its source. Tap the clinical question to ask the copilot about the confirmed chart.

@@ -5,7 +5,7 @@ const chapters=[
   ['model','Model scoring','A score you can inspect','Run the current model on the original Shah inputs. Each bar comes from that artifact’s signed contribution.'],
   ['evidence','Guideline evidence','Open the evidence','Trace a clinical question through Canadian Cardiovascular Society passage retrieval and reranking.'],
   ['revision','Confirmed updates','Follow one correction','Inspect a recorded synthetic workflow, including the proposal, the confirmed change and the assessment refresh.'],
-  ['care','Care team','One case, three perspectives','The nurse reads the chart revision. The patient receives a shared visit brief. Watch readings are optional context.'],
+  ['care','Care team','One case, three perspectives','The nurse reads the chart revision. The patient receives a shared visit brief.'],
 ];
 const $j=s=>document.querySelector(s);
 let chapter=0, factIndex=0, traceIndex=0, traceStep=0, artifact, trace=[], sourceError='', score=null, passages=null;
@@ -102,8 +102,7 @@ function careScene(){
   return `<div class="scene-pad"><div class="scene-legend">At the bedside <i></i> Shared encounter</div><div class="care-routes">
   <a href="./"><small>Physician</small><strong>Review the evidence ↗</strong><span>Inspect the score, ask a grounded question and confirm chart changes.</span></a>
   <a href="care.html?view=nurse&amp;case=shah-demo"><small>Nurse</small><strong>Prepare handoff ↗</strong><span>Review timed observations and assemble a revision-linked SBAR.</span></a>
-  <a href="care.html?view=patient&amp;case=shah-demo"><small>Patient</small><strong>Understand the tests ↗</strong><span>Read shared results, collect questions and answer the bedside symptom survey.</span></a></div>
-  <div class="watch-route"><span>Apple Watch → Apple Health → optional vitals</span><a href="watch.html">Explore Watch readings ↗</a></div></div>`;
+  <a href="care.html?view=patient&amp;case=shah-demo"><small>Patient</small><strong>Understand the tests ↗</strong><span>Read shared results, collect questions and answer the bedside symptom survey.</span></a></div></div>`;
 }
 async function request(key){
   const s=requests[key];if(!s||s.busy||!artifact||key==='evidence'&&requests.review.busy)return;
