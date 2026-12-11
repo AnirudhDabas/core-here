@@ -237,7 +237,7 @@
 }
 #model-validation figure > a {
   display: block;
-  width: min(420px, 100%, 48vh);
+  width: min(620px, 100%, 68vh);
   flex: 0 1 auto;
 }
 #model-validation img {

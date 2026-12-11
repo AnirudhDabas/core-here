@@ -13,6 +13,7 @@ from backend.assessment_schemas import (
     AssessmentDiff, AssessmentItem, AssessmentItemChange, AssessmentRefreshRequest, AssessmentRefreshResponse,
 )
 from backend.voice import _origin
+from backend.voice_answer import strip_ids
 from backend.voice_guideline import COLLECTION_VERSION, GuidelineReference, guideline_collection, rank_guidelines
 from backend.voice_prediction import confirmed_observations
 from backend.voice_provider import provider, voice_error
@@ -38,7 +39,8 @@ Missing or withdrawn evidence cannot count as a normal or negative result.
 Do not assign a diagnosis, a risk or a cutoff, recommend an order, or discuss ruling in or out MI.
 Cite general guideline statements as context. Do not attribute this patient's troponin to CKD or any specific cause.
 Cite only current evidence. Leave decision caveats to the workspace.
-Cite the supplied fact IDs and passage IDs. Return one plain-text sentence or two brief sentences.
+Cite the supplied fact IDs and passage IDs in fact_ids and passage_ids only, never inside the text.
+Return one plain-text sentence or two brief sentences.
 """
 _DRAFT_SCHEMA = {
     "type": "object",
@@ -187,7 +189,8 @@ async def _interpret(body: AssessmentRefreshRequest, plan: ReviewPlan, client):
     except (ValueError, RuntimeError):
         raise voice_error(502, "unsupported_interpretation", "A supported interpretation could not be drafted.",
                           body.analysis_run_id, True) from None
-    item = _item(body, INTERPRETATION, "interpretation", "cohere", INTERPRETATION_TITLE, draft.text,
+    item = _item(body, INTERPRETATION, "interpretation", "cohere", INTERPRETATION_TITLE,
+                 strip_ids(draft.text, {f.id for f in facts} | {p.id for p in refs}),
                  list(dict.fromkeys(draft.fact_ids)), passages=list(dict.fromkeys(draft.passage_ids)),
                  missing=plan.unresolved)
     return item, refs, mode, ranker

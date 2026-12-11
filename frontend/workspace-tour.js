@@ -109,45 +109,45 @@
     },
     {
       who: "Ammielle",
-      title: "One word changes the ECG finding",
-      text: "Inspect the chart quote behind the ST-elevation input. The physician can check the extraction before it reaches the model.",
+      title: "Cohere reads the note. The model does the maths.",
+      text: "Cohere turns the note into model inputs, each with its quote, such as “No ST-segment elevation.” The physician confirms them. Only those 20 inputs reach the prediction model. Cohere never produces the percentage.",
       tab: "chart",
       action: "source",
       target: "#sourceMark, #sourceBody, #pullChart",
-      script: "The admission note says “no ST-segment elevation.” Dropping the first word changes both the model input and which guideline applies. Command A+ extracts the ECG finding with the original words so the physician can check it.",
-      cue: "Read the actual highlighted quote. The release uses only the supplied synthetic note for this case.",
+      script: "Here is that wording: “no ST-segment elevation.” This is where the two systems split. Cohere reads the whole note and fills in the model’s inputs, each with its quote, and the physician confirms them. Only those twenty inputs go to our logistic regression. Cohere never produces the number.",
+      cue: "Point to the highlighted quote, then to the input beside it. The release uses only the supplied synthetic note for this case.",
       seconds: 16,
     },
     {
       who: "Ammielle",
       title: "Why this percentage for this patient?",
-      text: "Each row compares Shah’s estimate with the estimate at that input’s training reference. Read one difference in percentage points.",
+      text: "Each bar is one finding and how many percentage points it adds to Shah’s estimate. The longest bar is the biggest reason for the number.",
       tab: "summary",
       action: "explain",
       target: "#explanation .panel, #explanation",
-      script: "We trained a logistic model inside Health Data Nexus and exported its weights and schema. Here on the laptop, we can change one model term to its reference and show how much it contributed for this patient.",
+      script: "We trained a logistic regression inside Health Data Nexus and exported only its weights. Each bar is one finding. Troponin is the longest, so it adds the most to Mr. Shah’s estimate. A physician can see why the number is high.",
       cue: "Point to the leading driver and its reference percentage. If scoring is unavailable, show the model status.",
       seconds: 19,
     },
     {
       who: "Ammielle",
       title: "How did it perform on unseen encounters?",
-      text: "Official six-hour model · 3,000 held-out encounters, 159 with MI. Mean predicted risk was 5.33%. The observed rate was 5.30%.",
+      text: "Tested on 3,000 patients the model had never seen. AUROC 0.889 (1.0 is perfect, 0.5 is a coin flip). It predicted 5.33% on average and 5.30% had a heart attack.",
       tab: "summary",
       action: "validation",
       target: "#model-validation img",
-      script: "The model was fixed before we used the held-out labels. AUROC was 0.889 for distinguishing encounters with and without MI. For calibration, the diagonal is ideal agreement. The grader reported a slope of 1.055.",
+      script: "We froze the model before opening the test labels. On 3,000 unseen patients the AUROC was 0.889. The curve follows the diagonal, so when the model says 20 percent, about 20 percent had a heart attack.",
       cue: "Point to the curve against the diagonal. These figures describe the approved six-hour model, including when the workspace is running the illustrative model.",
       seconds: 22,
     },
     {
       who: "Ammielle",
       title: "Why does the six-hour window matter?",
-      text: "At arrival, a troponin result may still be pending. Compare both models’ average estimates with the observed MI rate.",
+      text: "Before any test result, the six-hour model predicts 1.2% on average, but 5.3% have a heart attack. A model refit for arrival predicts 5.3%.",
       tab: "summary",
       action: "timing-study",
       target: ".timing-study",
-      script: "We tried giving the six-hour model only arrival data. Average risk fell to 1.17 percent versus 5.30 percent observed. Refitting for arrival brought it to 5.28 percent. Timing changed what a missing test meant. Maggie, what should the nurse check now?",
+      script: "Then we gave the six-hour model only arrival data. It predicted 1.2 percent on average when 5.3 percent had a heart attack, because it reads a missing test as a test nobody needed. Refitting for arrival fixed that: 5.3 percent. Maggie, what should the nurse check now?",
       cue: "Trace the three bars. The arrival-specific model is a separate research experiment.",
       seconds: 18,
     },
@@ -198,7 +198,7 @@
   ];
 
   let host, card, frame, framePage, index, generation, anchor, updateId, origin, returnFocus;
-  let currentStep, initialEdits, preparedSurface;
+  let currentStep, initialEdits, preparedSurface, openingScore;
   let loading = false,
     suspended = false,
     unavailable = false,
@@ -571,8 +571,23 @@
           : 'Chart confirmed. The opening will show the current model status.';
       if (q('p', card).textContent !== state) q('p', card).textContent = state;
     }
+    if (currentStep.action === 'explain') {
+      // A correction applied earlier in the tour changes the estimate; say so, so the screen and the speaker agree.
+      const now = q('.reading .numeric')?.textContent.trim();
+      const edited = (current()?.voiceSourceEvents?.length || 0) > initialEdits;
+      const message =
+        (edited && now && openingScore && now !== openingScore
+          ? 'The chart was corrected earlier in this tour, so the estimate is now ' +
+            now +
+            '. It was ' +
+            openingScore +
+            ' with the repeat troponin. '
+          : '') + currentStep.text;
+      if (q('p', card).textContent !== message) q('p', card).textContent = message;
+    }
     if (currentStep.action === 'opening') {
       const score = q('.reading .numeric')?.textContent.trim();
+      if (score && (current()?.voiceSourceEvents?.length || 0) <= initialEdits) openingScore = score;
       const source = current()?.prediction?.model?.kind;
       const chestPain = factsOf(current()).filter((f) => f.field === 'chest_pain');
       const presentation =
@@ -703,6 +718,7 @@
     origin = { id: selectedId, tab: activeTab, view, y: scrollY };
     generation = (generation || 0) + 1;
     initialEdits = patients.find((p) => p.id === shah)?.voiceSourceEvents?.length || 0;
+    openingScore = '';
     suspended = false;
     mount();
     move(patients.find((p) => p.id === shah)?.confirmed ? 0 : -1);
