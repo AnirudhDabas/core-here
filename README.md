@@ -1,97 +1,86 @@
-# Dil
+# core-here
 
-[Interactive judge walkthrough and 90-second demo](docs/JUDGES_WALKTHROUGH.md)
+Under the hood of reliable AI agents — evaluation, observability, model comparison, and deterministic replay, powered by Cohere.
 
+A physician dictates a correction to a fictional chart. The router understands the request. Can the system identify the right observation, wait for confirmation, commit exactly once, and explain which earlier conclusions now need review? **core-here** makes each of those decisions inspectable. Its Intelligence Lab runs alongside the original Dil / Six Hours application and shares its clinical state reducer.
 
-A physician workspace for the Canada–India AI Hackathon's synthetic Mr. Shah case. Risk opens with the MI estimate, its leading model contributions, timed troponin measurements, ECG findings and renal history. Tap a finding to inspect its source. Tap the clinical question to ask the copilot about the confirmed chart.
+![Execution trace showing the recorded withdrawal and its stages](docs/ui-review/intelligence-lab/trace.png)
 
-The opening brief reads the same revisioned facts and active six-hour observations used by Evidence and the copilot. The score and signed contributions come from the selected scoring service. Confirming a correction updates the chart, clinical question, estimate and assessment. The STEMI passage check pairs a retrieved CCS excerpt with the current ECG finding.
+## Run the Lab
 
-[Desktop and mobile screenshots](docs/ui-review/opening-brief/) · [90-second demo](docs/DEMO.md) · [Approved model handoff](docs/MODEL_HANDOFF.md)
-
-**Production and demo use the approved model.** When its export is missing, the app displays “Prediction unavailable.” Development can explicitly select the team's mock artifact. Its percentage is labeled “Illustrative prediction.”
-
-## Patient and nurse workspaces
-
-Open a case and use the workspace menu in its top bar. **Patient view** explains confirmed heart tests in everyday language and lets patients prepare questions. **Nurse view** shows charted vitals, result timing, ECG sources and a copyable SBAR handoff. Both follow the same encounter in separate tabs. [Design research and walkthrough](docs/CARE_VIEWS.md)
-
-## Open the physician copilot preview
-
-**To present the five-minute tour**, pull the latest `main` and start Dil on your computer using the setup below. Open the address printed by the server and choose **▶ Start tour** at the top of **My patients** or any physician chart. On a fresh session, review and confirm Shah’s chart, then choose **Begin tour**. Use the arrow keys or the on-screen controls to advance. Escape returns you to the workspace you opened it from.
-
-On Windows, after installing the environment below, run `./start-preview.ps1` from PowerShell and open http://127.0.0.1:8128. This starts the team's illustrative model in development mode. Open Mr. Shah’s chart, review the extracted inputs, confirm them and return to Risk for the model percentage and signed contributions.
-
-The rail on desktop becomes a bottom dock on mobile. Open the motion-responsive ribbon or press Ctrl+K (⌘K on Mac) to speak or type. The microphone starts only after pressing Start recording. Under Evidence, tap a plotted measurement or use the selector to see its exact source. On supported touch devices, Demo tools includes an opt-in tilt response. Reduced-motion preferences freeze the ribbon and disable transitions.
-
-## Intelligence Lab
-
-The optional **Intelligence Lab** lets developers replay a synthetic voice correction, inspect evidence dependencies, compare Command A+ with North Experimental, and exercise six isolated failures. Enable it locally with `SIX_HOURS_INTELLIGENCE_LAB=1` and open `/developer`. [Setup, receipts and 60-second demo](docs/INTELLIGENCE_LAB.md)
-
-## Review a change in evidence
-
-Chart places conflicting values, missing inputs and excluded extractions first, with the editable value and source together. After scoring, it also flags the active model’s strongest contributions. Evidence opens on the six-hour record. Move **Evidence available by** to arrival or a later point to see the measurements reported by then. A collected sample can still be pending.
-
-Apply a reviewed update to see the previous and current revisions side by side. History preserves the confirmed series, score and revised interpretation, including the source of a withdrawn result. Estimates appear only when the selected model returns one. Prior sessions without saved comparison snapshots start their comparison history at the next observed confirmed state.
-
-- [Verified comparison and time-window screenshots](docs/ui-review/decision-review/)
-- [Clinician exercise and outcome rubric](evaluation/CLINICIAN_EXERCISE.md)
-
-## Select a model
-
-Set the following values in the server environment or the local ignored `.env`, then restart the server and reload the browser. The local development and clinical case stores are separate to keep recorded estimates and handovers in their original context.
-
-| Runtime | SIX_HOURS_MODE | MODEL_SELECTION | Artifact |
-|---|---|---|---|
-| Production or judging demo | `production` or `demo` | `approved` | Set `MODEL_PATH` to the trusted HDN export or install it under the existing default model path. |
-| Development with the approved export | `development` | `approved` | Same approved model path. |
-| Illustrative development | `development` | `mock` | Bundled `models/development/team_mock.json`. |
-
-An unset selection defaults to approved. Selecting mock outside development or using an unknown configuration leaves prediction unavailable. Approved selection never searches the bundled development path. The exported HDN model and held-out evaluation results have not been supplied.
-
-### Mock contract
-
-The bundled JSON is copied from team main `7c6d924`, file `models/mi_model.json`. Source SHA-256 is `0d7e36b2845f7350eb94617e21a7fd0893854f62bc6d04bcef63f945ab4d1ad9`. Its ordered list of 20 features matches the six-hour v6 report and the API's feature mapping. Age is in years, respiratory rate in breaths/minute and serial troponin in ng/L and collection order. The scorer derives peak log10 troponin and absolute first-to-last log change, applies the artifact medians to unknowns, standardizes each feature, and applies the logistic function to the intercept plus signed coefficient contributions. An unmeasured troponin and a missing age have different encodings.
-
-Both configurations return the same prediction response shape with model kind, file source, version, probability, features, imputed fields and signed contributions. The mock uses rounded coefficients. The API omits its simulated interval, reference prevalence and training metrics. Workflow evaluation excludes the mock from official scoring. The UI sums related troponin contributions and ranks all drivers by absolute signed contribution.
-
-## Run on Windows
-
-Use Python 3.12 or 3.13. Run from the repository root in PowerShell.
+Use Python 3.11 and Node.js 24. The frontend is served by FastAPI and has no build step. From the checkout root in Windows PowerShell:
 
 ```powershell
-py -m venv .venv
+py -3.11 -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
-./start-preview.ps1
+$env:SIX_HOURS_INTELLIGENCE_LAB = '1'
+$env:SIX_HOURS_MODE = 'demo'
+$env:MODEL_SELECTION = 'approved'
+$env:PAIN_SMS_SENDER = 'off'
+.\.venv\Scripts\python.exe -m uvicorn backend.app:app --host 127.0.0.1 --port 8186
 ```
 
-Open http://127.0.0.1:8128 for the illustrative prototype. For the approved-model configuration, run `./start-preview.ps1 -Approved` and open http://127.0.0.1:8130. Set `CO_API_KEY` in the server environment or use the ignored local `.env` described by `.env.example` for live Cohere services. An existing private credential file can be selected for Cohere using `CLINICAL_ENV_FILE`. Set `MODEL_PATH` to the trusted, approved export in the existing model schema when available. The web client has no build step. Node is needed for the evaluator and frontend regression suite.
+Open **/lab** for the recordings, **/developer** for the physician roster with the Lab entry, or **/** for the clinical experience. Recorded mode requires no provider key. **Save offline Lab** downloads a single HTML file with the archive and reducer embedded. Open it after disconnecting and repeat the correction. [Local Lab](http://127.0.0.1:8186/lab) · [Developer roster](http://127.0.0.1:8186/developer)
 
-## Use the clinical workflow
+## Follow a turn through the system
 
-1. Open Review chart. The initial admission note has a recorded, quote-checked Cohere extraction. Inspect the fields and confirm them to score the case and start the assessment. The chart can also be reread live.
-2. Select Evidence for the actual timed series. Tap a value for its source. The full timeline includes result entry and historical assessments.
-3. Open Copilot, press Start recording and stop when finished. Typed input uses the same intent, evidence and proposal services. Inspect a proposal and press Apply to change the case. History shows the reason and revised assessment.
-4. Open Review for the evidence-linked assessment. Find passages retrieves CCS evidence. Draft review questions links next-step considerations to patient facts and guideline text.
-5. Open Demo tools for recorded service steps from a frozen synthetic scenario suite. The full encounter workspace, settings and roster tools are also available there.
+| Responsibility | Implementation | What to inspect |
+|---|---|---|
+| Speech and intent | `backend/voice*.py`, `extraction/config.py` | Cohere Transcribe (`cohere-transcribe-03-2026`) supplies the transcript. Command A+ (`command-a-plus-05-2026`) is the default voice model. Trace receipts identify the model used when routing calls a provider. |
+| Proposals and confirmation | `backend/voice_updates.py`, `frontend/voice-case-store.mjs` | A clinical update becomes a typed proposal. Confirmation invokes the shared reducer. Revision checks and event identifiers protect against stale and duplicate writes. |
+| Assessments and evidence | `backend/assessment*.py`, `backend/ccs_retrieval.py`, `frontend/assessment-state.mjs` | Typed items reference supporting facts and passages. Embed (`embed-v4.0`) and Rerank (default `rerank-v5.0-pro`) support retrieval. The explorer follows those references across saved revisions. |
+| Numerical prediction | `backend/model.py`, `models/` | The local scorer applies the selected artifact's preprocessing and weights. In approved mode a missing artifact yields **Prediction unavailable**. The illustrative artifact is confined to development mode. |
+| Evaluation and observability | `evaluation/service.py`, `evaluation/worker.mjs`, `evaluation/scoring.py`, `evaluation/lab/` | The runner records provider attempts, service outcomes and case transitions. The Lab projects seven traces from four identified runs and replays commits in the browser. North Experimental (`north-internal-experimental`) is a comparison router. |
 
-## Release materials
+### Reproduce a correction
 
-- [Source baseline and architecture](SOURCE_BASELINE.md)
-- [90-second judging script](docs/DEMO.md)
-- [Screenshots, refinement passes and test results](docs/ui-review/README.md)
-- [Evaluation harness and replay commands](evaluation/README.md)
-- [Historical live workflow comparison](docs/voice-evaluation-results.md)
-- [Original project overview](docs/TEAM_README.md)
+1. Under **Execution trace**, inspect the dictated withdrawal. The audio recording entry retains the transcript and audio digest. Service stages expose provider identity, duration, result and sources where recorded. Human confirmation in the harness is simulated.
+2. Select **Commit case revision**. The browser applies the saved proposal to a copy of the initial case and compares the entire resulting state with the archived commit.
+3. Open **Evidence dependencies**. The **185 ng/L** observation survives. The withdrawn **342 ng/L** result remains in the withdrawal receipt. Its **+157 ng/L** trend loses support, dependent interpretation awaits review, and unrelated ECG evidence remains available.
+4. In **Failure recovery**, replay an assessment timeout. The confirmed revision survives. Try the delayed response after a patient switch, ambiguous withdrawal, duplicate Apply, missing model artifact or reranker outage. Each simulation operates on isolated state.
 
-## Verify
+![Evidence dependencies across the synthetic correction](docs/ui-review/intelligence-lab/dependencies.png)
+
+## What the router comparison measured
+
+The saved development comparison uses identical synthetic inputs for both routers. The exporter checks input identity, provider identity and attempts. The two-call live option in **Router comparison** runs a single fixed navigation pair in a separate process, requires local provider credentials and North access, and reports errors explicitly. The normal clinical voice router stays on Command A+.
+
+| Saved measure | Command A+ | North Experimental |
+|---|---:|---:|
+| Development workflows passed | 9 / 12 | 10 / 12 |
+| Correct provider-routed intents | 6 / 7 | 7 / 7 |
+| Correct proposal outcomes | 5 / 8 | 6 / 8 |
+| Incorrect proposals among returned proposals | 2 / 7 | 2 / 8 |
+| Forbidden commits across development workflows | 0 / 12 | 0 / 12 |
+| Median successful router latency | 2,272 ms (7 calls) | 1,407 ms (7 calls) |
+| Focused parser rerun on development cases | 2 / 2 | 2 / 2 |
+| Frozen holdout workflows passed | 4 / 4 | 4 / 4 |
+
+**What changed the outcome?** Select the timed-add or self-correction case. Both routers identified the clinical-update intent, yet the downstream proposal parser asked for clarification. The targeted parser rerun passed those two development cases with each router. Only one holdout scenario per router needed a provider-routed intent. These small cohorts describe workflow behavior. They cannot establish comparative model superiority or clinical validity. [Archive and input receipts](evaluation/lab/recordings.json) · [Evaluation methodology](docs/voice-evaluation-results.md) · [Recorded comparison screenshot](docs/ui-review/intelligence-lab/comparison.png)
+
+## Verify and reproduce
+
+With the server running, open a second PowerShell window in the checkout:
 
 ```powershell
 .\.venv\Scripts\python.exe -m pytest -q
 node --test frontend/tests/*.test.mjs
 .\.venv\Scripts\python.exe -m evaluation run --label offline
+.\.venv\Scripts\python.exe -m pip install playwright
+.\.venv\Scripts\python.exe -m playwright install chromium
+$env:APP_URL = 'http://127.0.0.1:8186'
+.\.venv\Scripts\python.exe docs/ui-review/intelligence_lab.py
+.\.venv\Scripts\python.exe docs/ui-review/workspace_tour.py
 ```
 
-For a live mock-mode browser regression, start the configured development server, set `APP_URL` to its URL, `VERIFY_MOCK=1` and `VOICE_LIVE_WAV` to an absolute path to a synthetic navigation utterance. Run `python docs/ui-review/clinical_flow.py` with Python Playwright installed. This requests a fresh Shah extraction, confirms the chart, checks the illustrative probability and explanation, and exercises the voice and revision workflow in a disposable browser. Its screenshots are written under the ignored `.evaluation/mock-ui/` directory.
+The browser check disconnects desktop and mobile sessions, verifies commit replay and all six recovery paths, then opens the standalone HTML offline. The CLI writes new run receipts under ignored `.evaluation/`. Live provider calls are opt-in. Keep private recordings, credentials and raw run receipts outside tracked files. [Runner and replay commands](evaluation/README.md) · [Lab engineering guide](docs/INTELLIGENCE_LAB.md) · [Original clinical workspace documentation](CLINICAL_WORKSPACE.md)
 
-The offline evaluator reports unavailable provider-dependent stages. Use its explicit live option to measure a configured provider. Synthetic audio, raw run receipts, credentials and HDN records are excluded from the release.
+## A 60-second walkthrough
 
+| Time | Show | Explain |
+|---|---|---|
+| 0–12 s | Execution trace → dictated withdrawal | “This synthetic utterance went through Cohere Transcribe. We can inspect the returned text, model and recorded duration.” |
+| 12–25 s | Commit case revision | “The agent proposed a change. Confirmation ran the same reducer used in the clinical application. Replay compares the full case with the recorded result.” |
+| 25–38 s | Evidence dependencies → 342 ng/L | “Withdrawing this observation removes support for the +157 trend. The earlier 185 result and the ECG evidence survive.” |
+| 38–50 s | Router comparison → timed-add | “Both routers understood the intent. The parser caused the clarification. A paired rerun isolated the fix.” |
+| 50–60 s | Failure recovery → assessment timeout | “The refresh failed. The confirmed revision still exists, and the interpretation visibly awaits review. This replay also works offline.” |

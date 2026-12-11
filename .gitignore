@@ -4,3 +4,16 @@
 __pycache__/
 .pytest_cache/
 .evaluation/
+.env.*
+!.env.example
+*.pem
+*.key
+*.wav
+*.m4a
+*.mp3
+*.flac
+*.ogg
+*.webm
+.local/
+node_modules/
+test-results/
