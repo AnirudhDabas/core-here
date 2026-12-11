@@ -11,7 +11,7 @@ async function api(path, body) {
   }
   if (!r.ok) {
     let detail = r.statusText;
-    try { const j = await r.json(); detail = typeof j.detail === 'string' ? j.detail : JSON.stringify(j.detail); } catch {}
+    try { const j = await r.json(); detail = typeof j.detail === 'string' ? j.detail : j.detail?.message || JSON.stringify(j.detail); } catch {}
     throw new Error(detail || 'HTTP ' + r.status);
   }
   const result = await r.json();
@@ -32,13 +32,29 @@ const COMORBIDITIES = ['AIDS/HIV', 'Cerebrovascular disease', 'Chronic kidney di
    and none ship with the app: they are set on the Settings page and stored in this browser.
    mode 'relative': cut-offs are multiples of the group average (the MI rate in the model's
    training data), so they follow the model file. mode 'absolute': cut-offs are probabilities in %. */
-const settingsKey = 'better-settings-v1';
+let settingsKey = 'better-settings-v1';
 const defaultSettings = () => ({mode: 'relative', low: null, high: null, setBy: '', setAt: null});
 let settings = defaultSettings();
-try {
-  const s = JSON.parse(localStorage.getItem(settingsKey));
-  if (s && (s.mode === 'relative' || s.mode === 'absolute')) settings = {...defaultSettings(), ...s};
-} catch {}
+function loadCategorySettings(useDemoModel) {
+  const originalKey = 'better-settings-v1';
+  settingsKey = useDemoModel ? 'better-demo-settings-v1' : originalKey;
+  settings = defaultSettings();
+  try {
+    const saved = JSON.parse(localStorage.getItem(settingsKey));
+    if (saved && ['relative', 'absolute'].includes(saved.mode)) {
+      settings = {...settings, ...saved};
+      return;
+    }
+    if (useDemoModel) {
+      const previous = JSON.parse(localStorage.getItem(originalKey));
+      if (previous?.mode === 'absolute' && previous.low > 0 && previous.high > previous.low && previous.high <= 100) {
+        settings = {...settings, ...previous};
+        return;
+      }
+    }
+  } catch { /* Continue with the selected workspace defaults. */ }
+  if (useDemoModel) settings = {...settings, mode:'absolute', low:5, high:20, setBy:'Illustrative demo'};
+}
 function saveSettings() { try { localStorage.setItem(settingsKey, JSON.stringify(settings)); } catch {} }
 
 /* Cut-offs as probabilities (0-1), or null when not set or not usable. */

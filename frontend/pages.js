@@ -19,7 +19,7 @@ function renderSummary(p) {
   const next = state ? `<div class="summary-next"><div><strong>${state[0]}</strong><p>${state[1]}</p></div><button class="button primary" data-go="${state[2]}">${state[3]}</button></div>` : '';
   if (!a) { $('#patientContent').innerHTML = `${flowBanner(p)}<div class="summary-page"><p class="summary-reason">${escapeHtml(p.reason)}</p>${next}</div>`; return; }
   const category = assessmentCategory(a), iv = a.interval, x = p.input, trop = troponinObservations(p, a.at);
-  const drivers = groupedDrivers(resp), max = Math.max(...drivers.map(r => Math.abs(r.log_odds)), .0001), unknown = (resp?.imputed || []).map(f => FEATURE_LABELS[f] || f);
+  const drivers = groupedDrivers(resp), unknown = (resp?.imputed || []).map(f => FEATURE_LABELS[f] || f);
   const e = x.ecg, s = x.symptoms;
   const basis = [[x.age !== null && x.age + ' y', x.sex === 'M' ? 'male' : x.sex === 'F' ? 'female' : null].filter(Boolean).join(', '),
     trop.length ? 'troponin ' + trop.map(o => numberLabel(o.value)).join(' → ') + ' ng/L' : 'no troponin result',
@@ -31,16 +31,29 @@ function renderSummary(p) {
   <section class="panel summary-estimate ${state ? 'stale' : ''}"><div><p class="eyebrow">CHANCE OF HEART ATTACK (MI) AT PRESENTATION</p><div class="summary-number ${category}">${pct(a.probability)}${category !== 'unassessed' ? `<span class="badge ${category}">${likelihoodLabels[category]}</span>` : ''}</div>
   <p class="summary-compare"><strong>${timesAverage(a.probability, a.prevalence)}</strong> the average emergency patient (${pct(a.prevalence, 1)})${iv ? ` · likely range ${pct(iv.low)} to ${pct(iv.high)}` : ''}</p>
   ${before ? `<p class="summary-trend">${a.probability > before.probability ? '↑ Up' : a.probability < before.probability ? '↓ Down' : 'Unchanged'} from ${pct(before.probability)} once the ${hourLabel(a.at)} troponin came back.</p>` : ''}</div></section>
-  <section class="panel"><div class="panel-head"><h2>Why</h2></div><div class="card-body">${drivers.slice(0, 4).map(r => `<div class="driver"><span>${escapeHtml(r.label)}</span><div class="driver-bar"><i class="${r.log_odds > 0 ? 'up' : 'down'}" style="width:${Math.max(3, Math.abs(r.log_odds) / max * 100)}%"></i></div><b class="${r.log_odds > 0 ? 'up' : 'down'}">${r.log_odds > 0 ? 'raises' : 'lowers'}</b></div>`).join('')}${unknown.length ? `<p class="time-alert">Not known, so a typical value was used: ${escapeHtml(unknown.join(', ').toLowerCase())}.</p>` : ''}</div></section>
+  <section class="panel"><div class="panel-head"><h2>Why</h2></div><div class="card-body">${driverRows(resp, drivers.slice(0, 4))}<p class="tool-hint">${driverMethod}</p>${unknown.length ? `<p class="time-alert">Not known, so a typical value was used: ${escapeHtml(unknown.join(', ').toLowerCase())}.</p>` : ''}</div></section>
   <section class="panel"><div class="panel-head"><h2>Based on</h2><button class="text-button" data-go="chart">Check against the note →</button></div><div class="card-body"><p class="summary-basis">${basis.map(b => escapeHtml(b)).join(' · ')}</p><p class="tool-hint">An estimate from the first 6 hours of information. It supports your assessment and does not replace it.</p></div></section>
   </div>`;
 }
+function driverRows(resp, rows) {
+  const comparisons = rows.map(row => ({...row, comparison: driverComparison(resp.probability, row.log_odds, resp.linear_predictor)}));
+  const maximum = Math.max(.001, ...comparisons.map(r => Math.abs(r.comparison?.points ?? 0)));
+  return comparisons.map(({label, imputed, comparison}) => {
+    const points = comparison?.points;
+    const change = comparison ? (points > 0 ? '+' : '') + points.toFixed(1) + ' pp' : 'Unavailable';
+    const reference = comparison ? 'Reference estimate ' + (comparison.reference * 100).toFixed(1) + '%' : '';
+    return `<div class="driver numeric-driver"><span>${escapeHtml(label)}<small>${reference}${imputed?' · median used':''}</small></span>
+      <div class="driver-bar" aria-hidden="true"><i class="${points>=0?'up':'down'}" style="width:${Math.abs(points||0)/maximum*100}%"></i></div>
+      <b>${change}</b></div>`;
+  }).join('');
+}
+const driverMethod = 'Each row compares the full estimate with the model estimate at that driver’s training mean, keeping all other inputs fixed. Differences are in percentage points (pp). Each comparison uses the full model, so the differences do not add up.';
 function driversMarkup(p) {
   const resp = p.prediction, ready = resp?.model_status === 'ready' && latestModelAssessment(p);
   if (!ready) return '<section class="panel"><div class="panel-head"><div><h2>Why this estimate</h2><p>What moved the estimate, from the model itself</p></div></div><div class="card-body"><p class="tool-hint" style="margin-top:0">Available once the chart is confirmed and scored.</p></div></section>';
   const rows = groupedDrivers(resp), max = Math.max(...rows.map(r => Math.abs(r.log_odds)), .0001), shown = rows.filter(r => Math.abs(r.log_odds) >= max * .04).slice(0, 8);
   const imputed = (resp.imputed || []).map(f => FEATURE_LABELS[f] || f);
-  return `<section class="panel"><div class="panel-head"><div><h2>Why this estimate</h2><p>Each input against the typical patient in the training data</p></div></div><div class="card-body">${shown.map(r => `<div class="driver"><span>${escapeHtml(r.label)}${r.imputed ? ' <small>unknown · median used</small>' : ''}</span><div class="driver-bar"><i class="${r.log_odds > 0 ? 'up' : 'down'}" style="width:${Math.max(3, Math.abs(r.log_odds) / max * 100)}%"></i></div><b class="${r.log_odds > 0 ? 'up' : 'down'}">${r.log_odds > 0 ? 'raises' : 'lowers'}</b></div>`).join('')}<p class="tool-hint">Bar length is the size of the input’s push on the estimate (log-odds). The four troponin terms are added together.</p>${imputed.length ? `<p class="time-alert">Not known, so the training median was used: ${escapeHtml(imputed.join(', '))}.</p>` : ''}${(resp.warnings || []).map(w => `<p class="time-alert">${escapeHtml(w)}</p>`).join('')}${scoreIsCurrent(p) ? '' : '<p class="time-alert">The chart has changed since this was scored.</p>'}</div></section>`;
+  return `<section class="panel"><div class="panel-head"><div><h2>Why this estimate</h2><p>Full model estimate · ${(resp.probability*100).toFixed(1)}%</p></div></div><div class="card-body">${driverRows(resp, shown)}<p class="tool-hint">${driverMethod} Troponin terms are compared together.</p>${imputed.length ? `<p class="time-alert">Not known, so the training median was used: ${escapeHtml(imputed.join(', '))}.</p>` : ''}${(resp.warnings || []).map(w => `<p class="time-alert">${escapeHtml(w)}</p>`).join('')}${scoreIsCurrent(p) ? '' : '<p class="time-alert">The chart has changed since this was scored.</p>'}</div></section>`;
 }
 
 function voiceHandoverMarkup(p) {
@@ -115,7 +128,7 @@ function renderSettings() {
     const ref = settingsRef, prev = ref?.baseline?.prevalence ?? null, model = ref?.baseline?.model, health = ref?.health;
     $('#main').innerHTML = `<div class="page-heading"><div><p class="eyebrow">WORKSPACE SETTINGS</p><h1>Settings</h1><p>How the model’s probability is turned into a category, and what the workspace is connected to.</p></div></div>
     <div class="workspace-grid"><div class="stack"><section class="panel"><div class="panel-head"><div><h2>Likelihood categories</h2><p>Two cut-offs split the probability into Low, Intermediate and High</p></div><span class="badge ${cutoffs(prev) ? 'low' : 'neutral'}">${cutoffs(prev) ? 'In use' : 'Not set'}</span></div><form id="settingsForm" class="field-editor">
-      <p class="muted" style="font-size:12px;margin:0">The model gives each patient their own probability of MI. It is not a ranking against other patients. The comparison with other patients is the group average: the share of emergency patients in the model’s training data who had an MI${prev ? ` (${pct(prev, 1)})` : ''}. No cut-offs ship with the app; until they are set here, only the probability and the multiple of the group average are shown.</p>
+      <p class="muted" style="font-size:12px;margin:0">The model gives each patient their own probability of MI. It is not a ranking against other patients. The comparison with other patients is the group average: the share of emergency patients in the model’s training data who had an MI${prev ? ` (${pct(prev, 1)})` : ''}. ${developmentMock ? 'The illustrative demo starts with example cut-offs of 5% and 20%.' : 'Set cut-offs here to display categories.'}</p>
       <label class="check"><input type="radio" name="mode" value="relative" ${draft.mode === 'relative' ? 'checked' : ''}><span><strong>Relative to the group average</strong> · cut-offs are multiples (for example 2 = twice the average) and follow the model file if it is retrained</span></label>
       <label class="check"><input type="radio" name="mode" value="absolute" ${draft.mode === 'absolute' ? 'checked' : ''}><span><strong>Fixed probability</strong> · cut-offs are percentages</span></label>
       <div class="form-grid"><label>Low is below (${draft.mode === 'relative' ? '× average' : '%'})<input name="low" type="number" min="0" step="any" value="${draft.low ?? ''}" placeholder="not set"></label><label>High is at or above (${draft.mode === 'relative' ? '× average' : '%'})<input name="high" type="number" min="0" step="any" value="${draft.high ?? ''}" placeholder="not set"></label></div>
@@ -154,44 +167,3 @@ function renderSettings() {
   }
 }
 
-function mountGuidelines(p) {
-  const host = document.createElement('section');
-  host.className = 'panel';
-  host.dataset.guidelineReview='';
-  host.innerHTML = '<div class="panel-head"><h2>CCS guideline passages</h2><button class="button small">Find passages</button></div><div class="card-body" aria-live="polite"></div>';
-  document.querySelector('#patientContent .workspace-grid > .stack').append(host);
-  const button = host.querySelector('button'), body = host.querySelector('.card-body');
-  button.disabled = !p.confirmed || !p.input;
-  body.textContent = button.disabled ? 'Confirm the chart to find related passages.' : 'Uses the confirmed findings and the current model estimate when available.';
-  button.onclick = async () => {
-    button.disabled = true;
-    body.textContent = 'Finding relevant passages…';
-    try {
-      const result = await api('/evidence/search', {question:'Which CCS guideline passages apply to these findings?', model_input:p.input, facts:factsOf(p), top_n:5});
-      if (!host.isConnected) return;
-      body.replaceChildren();
-      const draftButton = document.createElement('button');
-      draftButton.className='button primary'; draftButton.textContent='Draft review questions';
-      const draftBody = document.createElement('div');
-      body.append(draftButton,draftBody);
-      draftButton.onclick=async()=>{
-        draftButton.disabled=true; draftBody.textContent='Preparing source-linked questions…';
-        try {
-          const draft=await api('/review/draft',{facts:factsOf(p),passages:result.passages});
-          if(!host.isConnected)return;
-          draftBody.innerHTML=draft.items.length?draft.items.map(item=>`<article class="review-item"><small>For physician review</small><h3>${escapeHtml(item.review_question)}</h3><p>${escapeHtml(item.why_it_applies)}</p><details><summary>Evidence and uncertainty</summary>${item.fact_ids.map(id=>factsOf(p).find(f=>f.id===id)).filter(Boolean).map(f=>`<blockquote>${escapeHtml(f.source_text)}</blockquote>`).join('')}${item.passage_ids.map(id=>result.passages.find(s=>s.id===id)).filter(Boolean).map(s=>`<blockquote>${escapeHtml(s.text)} <a href="${escapeHtml(s.url)}" target="_blank" rel="noopener">Source</a></blockquote>`).join('')}<p>${escapeHtml(item.unresolved.join(' · '))}</p></details></article>`).join(''):'No supported questions returned.';
-        } catch(error){draftBody.textContent=error.message;} finally{draftButton.disabled=false;}
-      };
-      for (const passage of result.passages) {
-        const article = document.createElement('article'), link = document.createElement('a'), excerpt = document.createElement('p');
-        article.className = 'review-item';
-        link.textContent = passage.title; link.href = passage.url; link.target = '_blank'; link.rel = 'noopener';
-        excerpt.textContent = passage.text;
-        article.append(link, excerpt); body.append(article);
-      }
-      const details=document.createElement('details'), summary=document.createElement('summary'), text=document.createElement('p');
-      summary.textContent='Retrieval query'; text.textContent=result.query; details.append(summary,text); body.append(details);
-    } catch (error) { body.textContent = error.message; }
-    finally { button.disabled=false; }
-  };
-}

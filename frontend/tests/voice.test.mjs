@@ -304,3 +304,25 @@ test('cancel before permission is granted stops any newly granted microphone', a
   assert.equal(m.stopped(), 1);
   assert.equal(m.closed(), 1);
 });
+test('follow-ups carry the last grounded exchange only into answers for the same revision', async () => {
+  const answers = [];
+  const h = controllerHarness({
+    async interpret(body) {
+      assert.equal(body.previous_answer, undefined);
+      return {...body, plan: {action:'clinical_question', question:body.transcript}};
+    },
+    async answer(body) {
+      answers.push(body);
+      return {...body, items:[{kind:'answer',text:'Cited response'}], passages:[]};
+    },
+  });
+  await h.controller.type('What does the ECG show?');
+  await h.controller.type('What supports that?');
+  assert.notEqual(answers[0].turn_id, answers[1].turn_id);
+  assert.equal(answers[1].previous_question, answers[0].question);
+  assert.equal(answers[1].previous_answer, 'Cited response');
+  h.changeCase({...h.current(),revision:5});
+  await h.controller.type('What changed?');
+  assert.equal(answers[2].previous_answer, undefined);
+  assert.equal(h.commits(), 0);
+});

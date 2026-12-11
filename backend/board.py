@@ -29,7 +29,7 @@ MAX_TOOL_STEPS = 6
 # --------------------------------------------------------------------------- request shapes
 
 class RepeatTroponin(BaseModel):
-    state: Literal["done", "due", "overdue", "missed", "none", "unknown"] = "unknown"
+    state: Literal["done", "due", "overdue", "missed", "processing", "none", "unknown"] = "unknown"
     due_in_min: Optional[float] = None
     estimate: bool = False
 
@@ -66,8 +66,8 @@ class BoardPatient(BaseModel):
     care_status_set_by_team: bool = False
 
 
-CARE_STATUSES = ["Awaiting work-up", "Pending results", "Under monitoring", "Stable",
-                 "Cardiology consult", "Cath lab activated", "Admitted", "Ready for discharge"]
+CARE_STATUSES = ["In assessment", "Pending results", "Monitoring", "Stable",
+                 "In review", "Admitted", "Ready for discharge", "Discharged"]
 
 
 class BoardRequest(BaseModel):
@@ -119,7 +119,7 @@ def patient_items(p: BoardPatient) -> list[tuple[str, str]]:
     r = p.repeat_troponin
     rt = {"done": "Repeat troponin resulted.", "due": f"Repeat troponin due in {_mins(r.due_in_min)}.",
           "overdue": f"Repeat troponin overdue by {_mins(abs(r.due_in_min or 0))}.", "missed": "Troponin not repeated within the 6-hour window.",
-          "none": "No troponin on the chart.", "unknown": ""}[r.state]
+          "processing": "Repeat sample collected; result pending.", "none": "No troponin on the chart.", "unknown": ""}[r.state]
     if rt:
         lines.append(rt + (" (timing estimated from arrival; chart not pulled)" if r.estimate else ""))
     if p.ecg is not None:

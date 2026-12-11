@@ -16,14 +16,15 @@ function renderInstrument(p) {
   const tabs = surfaces.map(([id,label]) => `<button class="tab ${activeTab===id?'active':''}" aria-current="${activeTab===id?'page':'false'}" data-tab="${id}">${viewIcon(id)}<span>${label}</span>${activeTab===id?'<i class="nav-active" aria-hidden="true"></i>':''}</button>`).join('');
   const demographics = p.input ? [p.input.age != null ? p.input.age + ' years' : '', {M:'Male',F:'Female'}[p.input.sex]].filter(Boolean) : [];
   const options = patients.map(item=>`<option value="${escapeHtml(item.id)}" ${item===p?'selected':''}>${escapeHtml(item.name)}</option>`).join('');
-  $('#main').innerHTML = `<aside class="workspace-rail"><div class="rail-brand" role="img" aria-label="Dil"><img class="dil-heart" src="dil-heart.svg" width="32" height="32" alt=""><strong>Dil</strong></div>
-  <nav class="tabs" aria-label="Case views">${tabs}</nav><button class="rail-tools" id="caseList"><span aria-hidden="true">☷</span> Case list</button></aside>
-  <div class="case-desk"><header class="desk-bar"><div class="view-switch"><b class="desktop-crumb">Physician workspace</b><b class="mobile-crumb"><img class="dil-heart" src="dil-heart.svg" width="32" height="32" alt="">Dil</b><i>/</i>${surfaces.find(([id])=>id===activeTab)?.[1] || 'Case'}</div><div class="desk-actions">${roleLinks(p.id, 'physician')}<button id="devOpen" aria-label="Demo tools" title="Demo tools">Demo tools</button><button id="openPhysicianVoice" aria-controls="physicianVoice" aria-expanded="false">${micIcon} Copilot</button></div></header>
+  $('#main').innerHTML = `<aside class="workspace-rail"><div class="rail-brand" role="img" aria-label="Dil-agent"><img class="dil-heart" src="dil-heart.svg" width="32" height="32" alt=""><strong>Dil-agent</strong></div>
+  <nav class="tabs" aria-label="Case views">${tabs}</nav><button class="rail-tools" id="caseList"><span aria-hidden="true">☷</span> My patients</button></aside>
+  <div class="case-desk"><header class="desk-bar"><div class="view-switch"><details><summary aria-label="Choose workspace"><b class="desktop-crumb">Physician workspace</b><b class="mobile-crumb"><img class="dil-heart" src="dil-heart.svg" width="32" height="32" alt="">Dil-agent</b> <span aria-hidden="true">⌄</span></summary><nav aria-label="Workspaces"><a id="mobilePatientList" href="#main">My patients</a><a href="how.html">How it works ↗</a></nav></details><i>/</i>${surfaces.find(([id])=>id===activeTab)?.[1] || 'Case'}</div><div class="desk-actions">${roleLinks(p.id, 'physician')}<button id="devOpen" aria-label="Demo tools" title="Demo tools">Demo tools</button><button id="openPhysicianVoice" aria-controls="physicianVoice" aria-expanded="false">${micIcon} Copilot</button></div></header>
   <section class="instrument-context"><div class="case-identity"><small>${escapeHtml(p.bed)}</small><div class="patient-picker"><h1>${escapeHtml(p.name)}</h1><span aria-hidden="true"></span><select id="switchCase" aria-label="Switch patient">${options}</select></div>
   <p>${escapeHtml([...demographics,p.reason].filter(Boolean).join(' · '))}</p><details class="encounter-facts"><summary>Encounter details</summary>${patientFacts(p)}</details></div><div class="record-state"><span>${p.confirmed?'Chart confirmed':'Chart unconfirmed'}</span><small>Revision ${p.revision}</small></div></section>
-  ${nurseEscalationStrip(p)}<div id="physicianVoiceSlot"></div><div id="patientContent"></div></div>
+  ${nurseEscalationStrip(p)}<div class="case-columns"><div id="patientContent"></div><aside id="physicianVoiceSlot" aria-label="Copilot conversation"></aside></div></div>
   <dialog id="devDialog"><form method="dialog"><button autofocus>Close</button></form><h2>Recorded evaluation</h2><p>Workflow checks on synthetic cases from prior live runs.</p><div id="runList"></div><button class="detail-link" id="tiltControl" hidden></button><small id="tiltStatus" role="status"></small><button class="detail-link" id="workspaceBoard">Open full encounter workspace</button></dialog>`;
-  $('#caseList').onclick=()=>showPatients();
+  $('#caseList').onclick=showPatients;
+  $('#mobilePatientList').onclick=e=>{e.preventDefault();showPatients();};
   $('#workspaceBoard').onclick=()=>{$('#devDialog').close();showPatients();};
   $('#switchCase').onchange=e=>openPatient(e.target.value);
   $('#devOpen').onclick=async()=>{
@@ -36,13 +37,13 @@ function renderInstrument(p) {
   };
 }
 function contributionSummary(result) {
-  const drivers = groupedDrivers(result).filter(d=>d.log_odds!==0).slice(0,2);
-  if (!drivers.length) return 'No feature shifted the estimate from the model baseline.';
-  const names = drivers.map(d=>d.label);
-  if (drivers.length === 2 && drivers[0].log_odds*drivers[1].log_odds>0) {
-    return names.join(' and ') + ' contribute most to the ' + (drivers[0].log_odds>0?'increase.':'decrease.');
-  }
-  return drivers.map(d=>(d.log_odds>0?'Upward contribution from ':'Downward contribution from ')+d.label.toLowerCase()).join('. ') + '.';
+  const drivers = groupedDrivers(result).map(driver => ({
+    label: driver.label, points: driverComparison(result.probability, driver.log_odds, result.linear_predictor)?.points
+  })).filter(d => Number.isFinite(d.points) && Math.abs(d.points) >= .05)
+    .sort((a,b) => Math.abs(b.points)-Math.abs(a.points)).slice(0,2);
+  if (!drivers.length) return 'See model details for the feature contributions.';
+  return drivers.map(d => d.label + ' (' + (d.points>0?'+':'') + d.points.toFixed(1) + ' pp)').join(' and ') +
+    '. Each difference is measured against that driver’s reference value.';
 }
 function encounterBrief(p, series) {
   const facts = factsOf(p);
@@ -80,6 +81,8 @@ function renderRisk(p) {
   const status=needsConfirmation?'Awaiting confirmation':(workspaceModelStatus==='ready' && busy.has(p.id)?'Scoring chart…':'Prediction unavailable');
   const reason=workspaceModelStatus==='pending'?'The approved model is unavailable for this case.':workspaceModelStatus==='error'?'The scoring service could not be reached.':needsConfirmation?'Confirm the admission findings to calculate the six-hour estimate.':'A current score is needed for this revision.';
   const label=result?.model?.kind==='mock'?'Illustrative prediction · MI at presentation':'MI probability at presentation';
+  const band=ready ? categoryFor(result.probability,result.prevalence) : null;
+  const riskLabels={low:'Low risk',intermediate:'Medium risk',high:'High risk'};
   const summary=ready?contributionSummary(result)+(result.imputed?.length?' Includes imputed inputs.':''):reason;
   const series=troponinObservations(p,6);
   const rising = series.length > 1 && series.at(-1).takenAt > series[0].takenAt && series.at(-1).value > series[0].value;
@@ -89,15 +92,18 @@ function renderRisk(p) {
   $('#patientContent').innerHTML=`<section class="risk-field">
     <div class="reading"><small class="micro">${label}</small>
     <h2 class="${ready?'numeric':'score-state'}">${ready?pct(result.probability).replace('%','<small>%</small>'):status}</h2>
-    <p>${escapeHtml(summary)}</p><button class="detail-link" id="explain" aria-expanded="false" aria-controls="explanation">Model details <span aria-hidden="true">⌄</span></button></div>
+    ${band ? `<span class="badge ${band}">${riskLabels[band]}</span>` : ''}<p>${escapeHtml(summary)}</p><button class="detail-link" id="explain" aria-expanded="false" aria-controls="explanation">Model details <span aria-hidden="true">⌄</span></button></div>
     ${encounterBrief(p,series)}</section>
     <div class="decision-prompt"><div><small class="micro">${p.confirmed?'Ask about this case':'Review chart to ask'}</small><button id="askClinicalQuestion">${escapeHtml(question)} <span aria-hidden="true">↗</span></button></div>
     <button class="copilot-stage" type="button" data-open-copilot aria-controls="physicianVoice"><copilot-ribbon></copilot-ribbon><span class="copilot-call"><i aria-hidden="true">∿</i> Ask the copilot <b aria-hidden="true">↗</b></span></button></div>
     <div id="explanation" hidden>${ready?driversMarkup(p):'<h3>Model availability</h3><p>'+escapeHtml(reason)+'</p>'}<button class="detail-link" data-go="chart">Inspect chart sources</button></div>
     ${p.confirmed && p.confirmedReviews?.at(-1)?.revision===p.revision ? revisionComparison(p) : ''}
+    ${ready?factorsMarkup(p,result):''}
     <div class="risk-support"><figure class="lab-figure"><figcaption><div><small class="micro">${p.confirmed?'Confirmed results':'Admission note'}</small><h3>Troponin trend</h3></div><span>ng/L</span></figcaption>
     ${trendPlot(series)||'<p>No timed results available.</p>'}<button class="detail-link" data-go="overtime">Explore measurements <span aria-hidden="true">→</span></button></figure>
-    <section class="next-review"><div><small class="micro">Physician review</small><h3>${p.confirmed?reviewTitle:'Verify admission findings'}</h3></div><p>${p.confirmed?'Inspect the evidence, supporting passages and questions for review.':'Review the source findings and confirm the inputs for scoring.'}</p><button class="review-action" data-go="${p.confirmed?'assessment':'chart'}">${p.confirmed?'Open review':'Review chart'} <span aria-hidden="true">→</span></button></section></div>`;
+    <section class="next-review"><div><small class="micro">Physician review</small><h3>${p.confirmed?reviewTitle:'Verify admission findings'}</h3></div><p>${p.confirmed?'Inspect the evidence, supporting passages and questions for review.':'Review the source findings and confirm the inputs for scoring.'}</p><button class="review-action" data-go="${p.confirmed?'assessment':'chart'}">${p.confirmed?'Open review':'Review chart'} <span aria-hidden="true">→</span></button></section></div>
+    ${practiceMarkup(p)}`;
+  bindPractice(p);
   $('#askClinicalQuestion').onclick=()=>p.confirmed ? askWorkspaceQuestion(p,question) : setTab('chart');
   $('[data-open-copilot]').onclick=()=>$('#openPhysicianVoice').click();
   const explain=$('#explain'), detail=$('#explanation');
@@ -131,24 +137,63 @@ document.addEventListener('keydown',e=>{
   }
 });
 
-async function loadShahExtraction() {
-  const p=patients.find(item=>item.id==='shah-demo');
-  if (!p || p.extraction) return;
-  const revision=p.revision;
-  try {
-    const responses=await Promise.all([fetch(p.noteUrl),fetch('notes/shah-extraction.json')]);
-    if (!responses.every(r=>r.ok)) return;
-    const note=(await responses[0].text()).replaceAll('\r','').split('\n').filter(l=>!l.startsWith('#')).join('\n').trim();
-    const data=await responses[1].json();
-    const hash=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(note));
-    const hex=Array.from(new Uint8Array(hash),b=>b.toString(16).padStart(2,'0')).join('');
-    if(hex!==data.note_sha256 || p.extraction || p.revision!==revision || busy.has(p.id) || !patients.includes(p))return;
-    p.noteText=note;
-    p.inputSources=data.input_sources;
-    applyExtraction(p,data.extraction,data.model_input,data.mapping_notes);
-    p.savedExtraction=true;
-    persist();if(current()===p)render();
-  }catch{ /* The live chart pull remains available. */ }
+async function loadDemoCharts() {
+  async function readJson(url) {
+    const response = await fetch(url);
+    if (!response.ok) throw Error('Demo chart unavailable');
+    return response.json();
+  }
+  const charts = readJson('notes/demo-charts.json').catch(() => ({}));
+  const seeds = patients.filter(p => !p.extraction && CASES.some(c => c.id === p.id));
+  await Promise.all(seeds.map(async p => {
+    const revision = p.revision;
+    try {
+      const key = p.noteUrl.split('/').pop().replace('.txt', '');
+      const data = key === 'shah' ? await readJson('notes/shah-extraction.json') : (await charts)[key];
+      if (!data) return;
+      const response = await fetch(p.noteUrl);
+      if (!response.ok) return;
+      const note = (await response.text()).replaceAll('\r','').split('\n').filter(l => !l.startsWith('#')).join('\n').trim();
+      if (p.noteText && p.noteText.trim() !== note) return;
+      const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(note));
+      const hex = Array.from(new Uint8Array(hash), b => b.toString(16).padStart(2,'0')).join('');
+      if (hex !== data.note_sha256 || p.extraction || p.revision !== revision || busy.has(p.id) || !patients.includes(p)) return;
+      p.noteText = note;
+      p.inputSources = data.input_sources;
+      if (!p.history && data.history) p.history = data.history;
+      applyExtraction(p, data.extraction, data.model_input, data.mapping_notes);
+      p.savedExtraction = true;
+      persist();
+      if (current() === p) render();
+    } catch { /* Automatic live extraction handles a missing or incompatible demo fixture. */ }
+  }));
+  for (const p of patients.slice()) {
+    if (!patients.includes(p) || p.id === 'shah-demo' || !p.extraction ||
+        !CASES.some(seed => seed.id === p.id) || p.revision !== 2 || !p.input || busy.has(p.id)) continue;
+    if (!p.confirmed && !p.demoConfirmedRevision && !p.notes.length && !p.voiceSourceEvents?.length) {
+      p.confirmed = true;
+      p.demoConfirmedRevision = p.revision;
+      p.scoreBaseline = {input: structuredClone(p.input), eventCount: 0};
+      syncConfirmedReview(p);
+      persist();
+    }
+    if (p.confirmed && !p.demoNotesSeeded && DEMO_SESSION_NOTES[p.id]) {
+      const arrival = Date.parse(p.arrivedAt);
+      const notes = DEMO_SESSION_NOTES[p.id].map(([minute, text], i) => ({
+        id: p.id + '-demo-note-' + i, type: 'Session note', text,
+        revision: p.revision, time: new Date(arrival + minute * 60000).toISOString(),
+      }));
+      p.notes = [...notes.filter(note => !p.notes.some(existing => existing.id === note.id)), ...p.notes];
+      p.demoNotesSeeded = true;
+      persist();
+    }
+    if (p.confirmed && !scoreIsCurrent(p) && workspaceModelStatus === 'ready') {
+      const fixture = developmentMock ? (await charts)[p.noteUrl.split('/').pop().replace('.txt', '')] : null;
+      const demoScores = fixture && JSON.stringify(fixture.model_input) === JSON.stringify(p.input) ? fixture.demoScores : [];
+      await runPredictions(p, {background: true, demoScores});
+    }
+  }
+  refreshBoard();
 }
 function renderChanges(p){
   const events=p.notes.slice().reverse();

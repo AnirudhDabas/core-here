@@ -106,7 +106,7 @@ function buildTemporal(p) {
   p.temporal = {observations: [...observations, ...kept], assessments, corrections: p.temporal?.corrections || []};
 }
 /* ---- 1 + 2: pull the chart ---- */
-async function pullChart(p) {
+async function pullChart(p, {background = false} = {}) {
   if (busy.has(p.id)) return;
   flowErrors.delete(p.id);
   const step = message => { busy.set(p.id, message); if (selectedId === p.id) render(); };
@@ -117,22 +117,25 @@ async function pullChart(p) {
       if (!r.ok) throw new Error('Could not load the note for this patient.');
       p.noteText = (await r.text()).split('\n').filter(line => !line.startsWith('#')).join('\n').trim();
     }
+    if (!patients.includes(p)) return;
     if (!p.noteText) throw new Error('This patient has no note to extract from. Add one in Notes.');
     if (p.fhirId) {
       step('Fetching past records from the chart (FHIR)…');
       try { p.history = await api('/chart/history?patient_id=' + encodeURIComponent(p.fhirId)); }
       catch (e) { p.history = null; p.historyError = e.message; }
     }
+    if (!patients.includes(p)) return;
     step('Extracting facts from the note with Cohere…');
     const d = await api('/extract', {note_text: p.noteText, encounter_id: p.id, patient_id: p.fhirId || null});
+    if (!patients.includes(p)) return;
     p.savedExtraction = false;
     p.inputSources = d.input_sources || {};
     applyExtraction(p, d.extraction, d.model_input, d.mapping_notes);
-    toast(`${d.extraction.facts.length} facts extracted and quote-checked. Review them, then confirm the chart.`);
+    if (!background) toast(`${d.extraction.facts.length} facts extracted and quote-checked. Review them, then confirm the chart.`);
   } catch (e) {
-    flowErrors.set(p.id, e.message);
+    if (patients.includes(p)) flowErrors.set(p.id, e.message);
   } finally {
-    busy.delete(p.id); persist(); if (selectedId === p.id) render();
+    if (patients.includes(p)) { busy.delete(p.id); persist(); if (selectedId === p.id) render(); }
   }
 }
 function applyExtraction(p, extraction, modelInput, mappingNotes) {
@@ -161,11 +164,6 @@ async function updateChartFromNote(p, noteText) {
 }
 
 /* ---- 5: score ---- */
-const FEATURE_LABELS = {age: 'Age', male: 'Male sex', cm_count: 'Number of comorbidities', cm_ckd: 'Chronic kidney disease', cm_heart_failure: 'Heart failure',
-  hx_ischemic_heart_disease: 'Prior ischemic heart disease', trop_measured: 'Troponin measured', trop_repeated: 'Troponin repeated', trop_log_max: 'Peak troponin',
-  trop_abs_log_change: 'Troponin change', ecg_done: 'ECG done', ecg_st_elevation: 'ST elevation', ecg_st_depression: 'ST depression', ecg_t_inverted: 'T-wave inversion',
-  ecg_q_pathological: 'Pathological Q waves', sx_chest_discomfort: 'Chest discomfort', sx_radiation: 'Radiating pain', sx_sweating: 'Sweating',
-  sx_cough_fever: 'Cough or fever', resp_rate_first: 'First respiratory rate'};
 const TROPONIN_FEATURES = ['trop_measured', 'trop_repeated', 'trop_log_max', 'trop_abs_log_change'];
 /* Troponin is one clinical finding spread over four model terms; they are shown as one driver. */
 function groupedDrivers(resp) {
@@ -177,14 +175,21 @@ function groupedDrivers(resp) {
   if (trop.n) rows.push(trop);
   return rows.sort((a, b) => Math.abs(b.log_odds) - Math.abs(a.log_odds));
 }
-async function runPredictions(p) {
+function mainRiskReason(score) {
+  const driver = groupedDrivers(score).find(d => Number.isFinite(d.log_odds) && d.log_odds !== 0);
+  if (!driver) return '';
+  return driver.label + (driver.imputed ? ' (imputed)' : '') +
+    (driver.log_odds > 0 ? ' raises the estimate.' : ' lowers the estimate.');
+}
+
+async function runPredictions(p, {background = false, demoScores = []} = {}) {
   if (!p.input) return;
   const revision = p.revision;
   p.prediction=null;
   p.predictedRevision=null;
   busy.set(p.id, 'Scoring the confirmed chart…');
   syncConfirmedReview(p);
-  render();
+  if (!background || current() === p) render();
   flowErrors.delete(p.id);
   try {
     const all = troponinObservations(p);
@@ -194,13 +199,16 @@ async function runPredictions(p) {
     let last = null;
     for (const at of times) {
       const known = troponinObservations(p, at);
-      const resp = await api('/predict', {...p.input, troponin_ng_l: known.map(o => o.value)});
+      const values = known.map(o => o.value);
+      const recorded = demoScores.find(point => point.at === at && JSON.stringify(point.values) === JSON.stringify(values) &&
+        point.score.model?.kind === 'mock' && point.score.model.version === window.modelHealth?.model_version);
+      const resp = recorded?.score ?? await api('/predict', {...p.input, troponin_ng_l: values});
       if (p.revision !== revision || !patients.includes(p)) return;
       workspaceModelStatus = resp.model_status;
       last = resp;
       if (resp.model_status !== 'ready') break;
       const top = groupedDrivers(resp).slice(0, 3).map(d => d.label + (d.log_odds > 0 ? ' ↑' : ' ↓')).join(', ');
-      model.push({id: p.id + '-model-' + at, at, origin: 'model', probability: resp.probability, interval: resp.interval, prevalence: resp.prevalence,
+      model.push({id: p.id + '-model-' + at, at, origin: 'model', mainReason: mainRiskReason(resp), probability: resp.probability, interval: resp.interval, prevalence: resp.prevalence,
         reason: (known.length ? 'Troponin available: ' + known.map(o => numberLabel(o.value)).join(' → ') + ' ng/L. ' : 'No troponin result available yet. ') + 'Largest contributions: ' + top + '.',
         evidenceIds: known.map(o => o.id), evidenceSnapshots: known.map(o => structuredClone(o)), inputKey: temporalFingerprint(p, at), revision: p.revision});
     }
@@ -210,7 +218,7 @@ async function runPredictions(p) {
     flowErrors.set(p.id, e.message);
   } finally {
     if(p.revision===revision)syncConfirmedReview(p);
-    busy.delete(p.id); persist(); render();
+    if (patients.includes(p)) { busy.delete(p.id); persist(); if (!background || current() === p) render(); else refreshBoard(); }
   }
 }
 const modelAssessments = p => workspaceModelStatus === 'ready'
@@ -313,7 +321,7 @@ function renderChart(p) {
     return;
   }
   const rejected = p.extraction.rejected || [], u = p.lastUpdate;
-  host.innerHTML = `${flowBanner(p)}${p.savedExtraction?'<p class="capture-note">Admission note · Recorded Cohere extraction. Review the quoted findings before confirming.</p>':''}${u && (u.added.length || u.changed.length) ? `<div class="notice"><span class="notice-icon">i</span><p><strong>Last note update:</strong> ${u.added.map(f => 'added ' + escapeHtml(fieldLabel(f.field)) + (f.value ? ' ' + escapeHtml(f.value) : '')).concat(u.changed.map(c => escapeHtml(fieldLabel(c.after.field)) + ': ' + escapeHtml(c.before.value || c.before.status) + ' → ' + escapeHtml(c.after.value || c.after.status))).join(' · ')}</p></div>` : ''}
+  host.innerHTML = `${flowBanner(p)}${p.savedExtraction?'<p class="capture-note">Demo chart · Review the source findings before confirming.</p>':''}${u && (u.added.length || u.changed.length) ? `<div class="notice"><span class="notice-icon">i</span><p><strong>Last note update:</strong> ${u.added.map(f => 'added ' + escapeHtml(fieldLabel(f.field)) + (f.value ? ' ' + escapeHtml(f.value) : '')).concat(u.changed.map(c => escapeHtml(fieldLabel(c.after.field)) + ': ' + escapeHtml(c.before.value || c.before.status) + ' → ' + escapeHtml(c.after.value || c.after.status))).join(' · ')}</p></div>` : ''}
   <div class="chart-grid review-grid"><div class="stack">${inputFormMarkup(p)}${otherFactsMarkup(p)}${rejected.length ? `<section class="panel"><div class="panel-head"><div><h2>Left out</h2><p>Drafted by the reader but dropped because the quote did not match the note</p></div><span class="pill">${rejected.length}</span></div><div class="card-body">${rejected.map(r => `<div class="data-row"><span>${escapeHtml(fieldLabel(r.draft.field))} ${escapeHtml(r.draft.value)}</span><strong>${escapeHtml(r.reasons.join('; '))}</strong></div>`).join('')}</div></section>` : ''}</div>
   <div class="stack"><section class="panel sticky-source"><div class="panel-head"><div><h2>Today’s note</h2><p>Select a quoted finding to highlight its source.</p></div><button class="text-button" id="repull" ${busy.has(p.id) ? 'disabled' : ''}>Read note again</button></div><div class="card-body source-scroll" id="sourceBody">${sourceMarkup(p)}</div></section>${historyMarkup(p)}</div></div>`;
   prioritizeChart(p);

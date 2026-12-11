@@ -171,6 +171,7 @@ def predict(x: ClinicalInput, artifact: Optional[dict], source: str = "") -> Pre
                         window_hours=m.get("window_hours", 6.0), n_features=len(m["features"]),
                         training=t, source=source),
         probability=round(1 / (1 + math.exp(-z)), 4),
+        linear_predictor=z,
         interval=interval,
         prevalence=round(t["mi"] / t["n"], 4) if t.get("n") else None,
         features=used, imputed=imputed, contributions=contributions, warnings=warnings,

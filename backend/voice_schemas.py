@@ -33,6 +33,7 @@ class ObservationContext(VoiceSchema):
 
 class InterpretRequest(Turn):
     transcript: Transcript
+    previous_question: ShortText | None = None
     observations: list[ObservationContext] = Field(default_factory=list, max_length=30)
     selected_observation_id: Identifier | None = None
 
@@ -126,6 +127,8 @@ class Proposal(Turn):
 
 
 class AnswerRequest(Turn):
+    previous_question: ShortText | None = None
+    previous_answer: ShortText | None = None
     risk_probability: float | None = Field(default=None, ge=0, le=1)
     question: ShortText
     facts: list[Fact] = Field(max_length=200)

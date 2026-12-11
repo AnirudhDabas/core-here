@@ -1,0 +1,32 @@
+/* Bedside survey additions to the care views (care-survey.js). Matches care.css. */
+.feel-card{display:grid;grid-template-columns:1fr auto;gap:24px;align-items:center;margin-top:18px;padding:clamp(20px,3vw,32px);border-radius:16px;background:#fffcf7;border:1px solid var(--line)}
+.feel-card h2{font-size:clamp(26px,2.6vw,36px);color:#57342e;margin:4px 0 8px}
+.feel-card .eyebrow{color:#885048}
+.feel-card p{font-size:16px;max-width:52ch}
+.feel-langs{color:var(--muted);font-size:13.5px!important;margin-top:6px!important}
+.feel-done{margin-top:10px!important;color:#2f5d3e;font-weight:600}
+.feel-err{margin-top:10px!important;color:#8f2d22}
+.feel-btn{display:inline-flex;align-items:center;justify-content:center;min-height:48px;margin-top:16px;padding:10px 22px;border-radius:8px;background:#703b39;color:#fff;font-weight:650;text-decoration:none}
+.feel-btn:hover{filter:brightness(1.13)}
+.feel-btn.disabled{pointer-events:none;background:#e4dfd5;color:#68635c}
+.feel-qr{text-align:center}
+.feel-qr div{width:150px;height:150px;background:#fff;border:1px solid var(--line);border-radius:12px;padding:6px}
+.feel-qr svg{width:100%;height:100%;display:block}
+.feel-qr small{display:block;margin-top:6px;color:var(--muted);font-size:12.5px}
+.from-patient{margin:18px 0;padding:18px 20px;border-radius:12px;background:#fff;border:1px solid var(--line)}
+.from-patient.worry{border-color:#e7b2a8;box-shadow:inset 4px 0 0 #a33c32}
+.from-patient.quiet p{color:var(--muted)}
+.from-patient h2{font-size:18px;margin:0}
+.fp-head{display:flex;justify-content:space-between;align-items:baseline;gap:12px;flex-wrap:wrap}
+.fp-head small{color:var(--muted)}
+.fp-flags{margin-top:10px!important;background:#fcf0ed;color:#8f2d22;border-radius:8px;padding:8px 12px}
+.fp-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:12px 0 0}
+.fp-grid div{border:1px solid var(--line);border-radius:8px;padding:8px 10px}
+.fp-grid dt{font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+.fp-grid dd{margin:2px 0 0;font-weight:600}
+.fp-syms{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px!important}
+.fp-syms span{background:#f3efe8;border-radius:999px;padding:3px 10px;font-size:13px}
+.from-patient blockquote{margin:10px 0 0;padding:6px 12px;border-left:3px solid var(--line);background:#fbf9f5}
+.from-patient blockquote small{display:block;font-size:11px;color:var(--muted)}
+.fp-hint{margin-top:10px!important;font-size:12.5px;color:var(--muted)}
+@media(max-width:700px){.feel-card{grid-template-columns:1fr}.feel-qr{display:none}.fp-grid{grid-template-columns:1fr}}

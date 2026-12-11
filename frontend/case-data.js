@@ -1,4 +1,15 @@
 'use strict';
+// Hold the other inputs fixed and set this centered logistic-model term to zero.
+function driverComparison(probability, contribution, logit) {
+  if (!Number.isFinite(probability) || !Number.isFinite(contribution)) return null;
+  if (!Number.isFinite(logit)) {
+    if (probability <= 0 || probability >= 1) return null;
+    logit = Math.log(probability / (1 - probability));
+  }
+  const full = 1 / (1 + Math.exp(-logit));
+  const reference = 1 / (1 + Math.exp(contribution - logit));
+  return {reference, points: 100 * (full - reference)};
+}
 const escapeHtml = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 function clinicalStorageKey(selection) {
   return selection === 'mock' ? 'six-hour-development-mock-v1' : 'six-hour-clinical-v1';
@@ -41,6 +52,7 @@ function repeatStatus(p, h) {
   if (h === null) return {state: 'unknown'};
   const vis = visibleTroponins(p, h), all = allTroponins(p);
   if (vis.length >= 2) return {state: 'done', values: vis.map(o => o.value)};
+  if (all.filter(o => Number.isFinite(o.takenAt) && o.takenAt <= h).length >= 2) return {state: 'processing'};
   if (p.extraction && !all.length) return {state: 'none'};
   const first = vis[0] || all[0];
   const dueAt = (first ? (first.takenAt ?? first.availableAt ?? 0) : 0) + REPEAT_AFTER_HOURS;
@@ -51,12 +63,15 @@ function repeatStatus(p, h) {
 
 /* Care status labels: [id, label, tone]. The roster sets them; the care views show them. */
 const CARE_STATUSES = [
-  ['workup', 'Awaiting work-up', 'neutral'], ['pending', 'Pending results', 'amber'],
-  ['monitoring', 'Under monitoring', 'blue'], ['stable', 'Stable', 'green'],
-  ['consult', 'Cardiology consult', 'violet'], ['cathlab', 'Cath lab activated', 'red'],
+  ['workup', 'In assessment', 'neutral'], ['pending', 'Pending results', 'amber'],
+  ['monitoring', 'Monitoring', 'blue'], ['stable', 'Stable', 'green'],
+  ['review', 'In review', 'blue'],
   ['admit', 'Admitted', 'blue'], ['discharge', 'Ready for discharge', 'green'],
+  ['discharged', 'Discharged', 'neutral'],
 ];
-const careStatusInfo = id => CARE_STATUSES.find(s => s[0] === id) || CARE_STATUSES[0];
+const isOnActiveRoster = p => p.careStatus?.id !== 'discharged' && (elapsedHours(p) ?? 0) < WINDOW_HOURS;
+const currentStatusId = id => ({consult: 'review', cathlab: 'monitoring'}[id] || id);
+const careStatusInfo = id => CARE_STATUSES.find(s => s[0] === currentStatusId(id)) || CARE_STATUSES[0];
 
 /* Role switcher "Physician | Nurse | Patient": plain same-tab links, so the back button works and the same
    patient stays open. With no patient open, Physician goes to the roster, Nurse to the board, Patient is off. */
@@ -71,3 +86,9 @@ function roleLinks(caseId, active) {
     ? `<span class="role on" aria-current="page">${label}</span>`
     : href ? `<a class="role" href="${href}">${label}</a>` : `<span class="role off" aria-disabled="true" title="Open a patient first">${label}</span>`).join('')}</nav>`;
 }
+
+const FEATURE_LABELS = {age: 'Age', male: 'Male sex', cm_count: 'Number of comorbidities', cm_ckd: 'Chronic kidney disease', cm_heart_failure: 'Heart failure',
+  hx_ischemic_heart_disease: 'Prior ischemic heart disease', trop_measured: 'Troponin measured', trop_repeated: 'Troponin repeated', trop_log_max: 'Peak troponin',
+  trop_abs_log_change: 'Troponin change', ecg_done: 'ECG done', ecg_st_elevation: 'ST elevation', ecg_st_depression: 'ST depression', ecg_t_inverted: 'T-wave inversion',
+  ecg_q_pathological: 'Pathological Q waves', sx_chest_discomfort: 'Chest discomfort', sx_radiation: 'Radiating pain', sx_sweating: 'Sweating',
+  sx_cough_fever: 'Cough or fever', resp_rate_first: 'First respiratory rate'};
