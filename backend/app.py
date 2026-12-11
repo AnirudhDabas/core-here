@@ -52,29 +52,53 @@ def _cohere(call):
         raise HTTPException(502, f"External call failed: {type(exc).__name__}: {exc}")
 
 
-def _from_records(x: ClinicalInput, notes: list[str], encounter_id, patient_id):
-    """Inputs that the patient's records hold are taken from there, not from the note: the coded encounter tables
-    first, then sex from the chart's Patient resource. Returns (input, notes, {field: source}) for the review screen."""
+TABLE_FIELDS = ("age", "sex", "comorbidities", "troponin", "ecg", "respiratory_rate")
+
+
+def _from_records(x: ClinicalInput, mapper_notes: list[str], encounter_id, patient_id):
+    """Replace what the note gave with what the patient's records hold, and say where each value came from.
+
+    A model input can come from three places. Later ones are used only when the earlier ones have nothing:
+      1. coded encounter tables   backend/tables.py reads demo_data/*.csv by encounter_id (age, sex, comorbidities,
+                                  troponin, ECG, respiratory rate, and symptoms listed as admission reasons)
+      2. patient record           backend/chart.py reads the FHIR Patient resource by patient_id (sex only)
+      3. today's note             backend/mapping.py facts_to_input(), from the facts Cohere extracted (everything else)
+
+    Returns three things for the review screen:
+      input    the merged ClinicalInput
+      notes    messages for the clinician, in this order:
+                 table_notes   written by tables.merge(): which inputs the tables supplied or changed
+                 record_notes  written here: the note and the patient record disagree on sex
+                 mapper_notes  written by facts_to_input(): what it was unsure of in the note
+      sources  {field: source} for inputs from 1 or 2; a field that is not listed came from the note
+    """
     sources: dict[str, str] = {}
+
+    # 1. coded encounter tables (no rows for this encounter: x is returned unchanged and table_notes is empty)
     x, table_notes = tables.merge(x, encounter_id)
     if table_notes:
-        sources = {k: "coded encounter tables" for k in ("age", "sex", "comorbidities", "troponin", "ecg", "respiratory_rate")}
-    record_notes = []
+        sources = {field: "coded encounter tables" for field in TABLE_FIELDS}
+
+    # 2. patient record, for sex, when the tables did not have this encounter
+    record_notes: list[str] = []
     if patient_id and "sex" not in sources:
         try:
-            chart_sex = chart.history(patient_id).sex
-        except Exception:  # sex then stays as read from the note; the chart panel reports the failure
-            chart_sex = None
-        if chart_sex:
-            if x.sex and x.sex != chart_sex:
-                record_notes.append(f"sex in the note ({x.sex}) differs from the patient record ({chart_sex}); the patient record was used")
-            x = x.model_copy(update={"sex": chart_sex})
+            record_sex = chart.history(patient_id).sex
+        except Exception:  # sex then stays as read from the note; the past-records panel reports the failure
+            record_sex = None
+        if record_sex:
+            if x.sex and x.sex != record_sex:
+                record_notes.append(f"sex in the note ({x.sex}) differs from the patient record ({record_sex}); the patient record was used")
+            x = x.model_copy(update={"sex": record_sex})
             sources["sex"] = "patient record (FHIR Patient.gender)"
-    found = {"age": x.age, "sex": x.sex, "respiratory rate": x.resp_rate_first}  # the mapper's "will impute" warnings no longer apply
-    notes = [n for n in notes if not any(v is not None and n.startswith(f"{label} not found") for label, v in found.items())]
+
+    # 3. the mapper wrote its notes before steps 1 and 2: drop the ones a record has now answered
+    filled = {"age": x.age, "sex": x.sex, "respiratory rate": x.resp_rate_first}
+    mapper_notes = [n for n in mapper_notes
+                    if not any(value is not None and n.startswith(f"{label} not found") for label, value in filled.items())]
     if "sex" in sources:
-        notes = [n for n in notes if not n.startswith("sex was not among the extracted facts")]
-    return x, table_notes + record_notes + notes, sources
+        mapper_notes = [n for n in mapper_notes if not n.startswith("sex was not among the extracted facts")]
+    return x, table_notes + record_notes + mapper_notes, sources
 
 
 @app.get("/health", response_model=Health)
@@ -94,16 +118,16 @@ def predict(body: ClinicalInput):
 @app.post("/extract", response_model=ExtractResponse)
 def extract_note(body: ExtractRequest):
     result = _cohere(lambda: extract(body.note_text))
-    model_input, notes = facts_to_input(result.facts, body.note_text)
-    model_input, notes, sources = _from_records(model_input, notes, body.encounter_id, body.patient_id)
+    model_input, mapper_notes = facts_to_input(result.facts, body.note_text)  # from today's note
+    model_input, notes, sources = _from_records(model_input, mapper_notes, body.encounter_id, body.patient_id)
     return ExtractResponse(extraction=result, model_input=model_input, mapping_notes=notes, input_sources=sources)
 
 
 @app.post("/update", response_model=UpdateResponse)
 def update_facts(body: UpdateRequest):
     result = _cohere(lambda: apply_update(body.facts, body.new_note))
-    model_input, notes = facts_to_input(result.facts)
-    model_input, notes, sources = _from_records(model_input, notes, body.encounter_id, body.patient_id)
+    model_input, mapper_notes = facts_to_input(result.facts)  # from the note facts after the update
+    model_input, notes, sources = _from_records(model_input, mapper_notes, body.encounter_id, body.patient_id)
     return UpdateResponse(update=result, model_input=model_input, mapping_notes=notes, input_sources=sources)
 
 

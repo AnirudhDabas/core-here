@@ -37,7 +37,7 @@ def _tables() -> dict[str, dict[str, list[dict]]]:
 
 def structured(encounter_id: Optional[str]) -> Optional[dict]:
     """The model inputs the tables hold for one encounter, or None when there is no such encounter."""
-    i = ENCOUNTER_ALIASES.get(encounter_id or "", encounter_id)
+    i = ENCOUNTER_ALIASES.get(encounter_id or "", (encounter_id or "").upper())  # the roster writes ids in lower case
     t = _tables()
     if i and i not in t["encounters"]:
         i = i.upper()  # the roster uses lower-case ids (demo0002) for encounters stored as DEMO0002

@@ -47,3 +47,7 @@ def test_sex_comes_from_the_patient_record_when_the_note_gives_none():
     assert x.sex == "F" and sources["sex"] == "coded encounter tables"
     x, notes, sources = _from_records(ClinicalInput(sex="F"), ["n"], "okafor-variant", None)
     assert x.sex == "F" and notes == ["n"] and sources == {}
+
+
+def test_roster_ids_in_lower_case_find_their_tables():
+    assert tables.structured("demo0006")["troponin_ng_l"] == [61, 64]
