@@ -1,4 +1,4 @@
-# Six Hours
+# Dil
 
 A physician workspace for the Canada–India AI Hackathon's synthetic Mr. Shah case. Risk opens with the MI estimate, its leading model contributions, timed troponin measurements, ECG findings and renal history. Tap a finding to inspect its source. Tap the clinical question to ask the copilot about the confirmed chart.
 

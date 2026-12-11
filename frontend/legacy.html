@@ -3,8 +3,9 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>bettER · MI decision support</title>
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='1' y='1' width='30' height='30' rx='8' fill='%230B6E79'/%3E%3Cpath d='M4 18h5l2-3 2.3 6.5L16.5 9l2.4 9.5L21 16l2.5 3.5L28 11' fill='none' stroke='white' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+<link rel="icon" type="image/svg+xml" href="dil-heart.svg">
+<link rel="stylesheet" href="brand.css">
+<title>Dil · MI decision support</title>
 <style>
   :root{
     --ink:#101828; --ink-2:#344054; --muted:#667085; --line:#D0D5DD; --line-2:#EAECF0;
@@ -357,11 +358,10 @@
   .tip span{color:#D0D5DD;font-size:12px}
   .prob-wrap:hover .tip,.prob-wrap:focus-visible .tip,.prob-wrap:focus .tip{opacity:1;visibility:visible;transform:none}
 
-  /* bettER brand */
+  /* Dil brand */
   .logo{gap:10px}
-  .logo .mark{width:30px;height:30px;flex:none}
+  .logo .dil-heart{width:30px;height:30px}
   .wm{font-size:21px;font-weight:800;letter-spacing:-.6px;color:var(--ink);line-height:1}
-  .wm b{color:#B42318;font-weight:800;letter-spacing:-.3px}
   .p-meta{font-size:15px;color:var(--muted);margin:-8px 0 16px}
   [hidden]{display:none!important}
 </style>
@@ -419,9 +419,9 @@
 </defs></svg>
 
 <header class="top">
-  <div class="logo" role="img" aria-label="bettER">
-    <svg class="mark" viewBox="0 0 32 32" aria-hidden="true"><rect x="1" y="1" width="30" height="30" rx="8" fill="#0B6E79"/><path d="M4 18h5l2-3 2.3 6.5L16.5 9l2.4 9.5L21 16l2.5 3.5L28 11" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
-    <span class="wm">bett<b>ER</b></span>
+  <div class="logo" role="img" aria-label="Dil">
+    <img class="dil-heart" src="dil-heart.svg" width="32" height="32" alt="">
+    <span class="wm">Dil</span>
   </div>
   <div class="seg" role="group" aria-label="Choose view">
     <button id="vPhys" aria-pressed="true"><span class="i" data-i="steth"></span>Physician</button>
@@ -944,7 +944,7 @@ He <mark class="neg">denies fever, cough, orthopnea, leg swelling</mark>, or rec
       state.trop3
         ? {st:"done", tm:"3:00", tt:"Repeat troponin", td:`${state.trop3} ng/L · rising (+${state.trop3-185})`, icon:"drop", src:"src-trop3"}
         : {st:"pending", tm:"3:00", tt:"Repeat troponin", td:"Drawn, result pending", icon:"clock", src:"src-trop3"},
-      {st:"now", tm:"3:10", tt:"bettER estimate", td:p, icon:"gauge", src:null},
+      {st:"now", tm:"3:10", tt:"Dil estimate", td:p, icon:"gauge", src:null},
       {st:"next", tm:"Next", tt:"Suggested", td:"Repeat ECG · cardiology consult · echo", icon:"clip", src:null},
     ];
     $("#timeline").innerHTML = steps.map(x => `

@@ -1,4 +1,4 @@
-# Run from a checked-out Six Hours repository with its Python environment installed.
+# Run from a checked-out Dil repository with its Python environment installed.
 param(
     [switch]$Approved,
     [ValidateRange(1,65535)][int]$Port = 8128
@@ -19,7 +19,7 @@ try {
         $env:SIX_HOURS_MODE = 'development'
         $env:MODEL_SELECTION = 'mock'
     }
-    Write-Host "Six Hours ($env:MODEL_SELECTION model) at http://127.0.0.1:$Port"
+    Write-Host "Dil ($env:MODEL_SELECTION model) at http://127.0.0.1:$Port"
     & $python -m uvicorn backend.app:app --host 127.0.0.1 --port $Port
     $serverExitCode = $LASTEXITCODE
 }

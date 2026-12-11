@@ -28,11 +28,11 @@ def slide(health, score, manifest, png):
     if type(probability) not in (int, float) or not math.isfinite(probability) or not 0 <= probability <= 1:
         raise ValueError("The scoring service returned no probability.")
     encoded = base64.b64encode(png).decode("ascii")
-    return f"""<!doctype html><html lang="en"><meta charset="utf-8"><title>Six Hours · Approved model</title>
+    return f"""<!doctype html><html lang="en"><meta charset="utf-8"><title>Dil · Approved model</title>
 <style>@page{{size:landscape;margin:10mm}}*{{box-sizing:border-box}}body{{font:17px system-ui;color:#182e29;margin:3vw}}
 main{{display:grid;grid-template-columns:1fr 2fr;gap:3vw;align-items:center}}h1{{font:42px Georgia}}strong{{font-size:64px}}
 img{{max-width:100%;max-height:64vh;object-fit:contain}}footer{{font:12px monospace;overflow-wrap:anywhere}}</style>
-<h1>Six Hours · Approved MI model</h1><main><section><h2>Mr. Shah</h2><strong>{probability:.1%}</strong>
+<h1>Dil · Approved MI model</h1><main><section><h2>Mr. Shah</h2><strong>{probability:.1%}</strong>
 <p>Model estimate using the organizer’s admission chart and first six hours of results.</p></section>
 <figure><img alt="Official held-out model evaluation graphic" src="data:image/png;base64,{encoded}">
 <figcaption>Official held-out evaluation · {escape(provenance)}</figcaption></figure></main>

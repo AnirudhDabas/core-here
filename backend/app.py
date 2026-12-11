@@ -29,7 +29,7 @@ from backend.schemas import (BriefResponse, CaseContext, ChartHistory, ClinicalI
                              EvidenceResponse, ExtractRequest, ExtractResponse, Health, PredictResponse, ReviewRequest,
                              ReviewResponse, UpdateRequest, UpdateResponse)
 
-app = FastAPI(title="bettER API", version="0.1.0")
+app = FastAPI(title="Dil API", version="0.1.0")
 app.include_router(translation_router)
 # The frontend is a static file (file:// or any local port), so allow any origin. No cookies are used.
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])

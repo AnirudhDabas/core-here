@@ -1,6 +1,6 @@
 # Source baseline
 
-Six Hours integrates the December 11 team main at `7c6d924623ee1061514efc2e1c6527c6e8ae050f` and Anirudh's local `ani-improvements` at `c6401f7913a9156fef0950448d12c393ad32c85e`. The remote voice branch ended at `6e5a03c`. The local branch adds the evaluator at `0cd351b` and its results at `c6401f7`. Main already contained Mahek's `ui-v3` at `4cbcde4` and the voice routing work at `ced6cf5`. No open pull requests were listed at inspection.
+Dil integrates the December 11 team main at `7c6d924623ee1061514efc2e1c6527c6e8ae050f` and Anirudh's local `ani-improvements` at `c6401f7913a9156fef0950448d12c393ad32c85e`. The remote voice branch ended at `6e5a03c`. The local branch adds the evaluator at `0cd351b` and its results at `c6401f7`. Main already contained Mahek's `ui-v3` at `4cbcde4` and the voice routing work at `ced6cf5`. No open pull requests were listed at inspection.
 
 The local integration commit is `5fcc48cdee504705cccff8704001f97ff745a41f`. Both timeline conflicts were resolved in favor of rendering withdrawn observations and flagging historical assessments that rely on them. The server retains main's coded-table mapping and CCS retrieval. The evaluation adapter now meters CCS embedding and reranking. The independent release exports the integrated tree as a new repository root. Attribution in the source history includes Ammielle WB, Maggie Lu, Anirudh Dabas, mahekP-codes, 11Ananya and Claude.
 

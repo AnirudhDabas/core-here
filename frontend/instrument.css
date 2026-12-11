@@ -12,7 +12,6 @@ body.in-case {
 .workspace-rail {position:sticky;top:0;display:flex;flex-direction:column;min-height:calc(100dvh - 29px);padding:29px 15px 22px;background:#e8ede5;border-right:1px solid #cfd8cd;align-self:start}
 .rail-brand {display:flex;align-items:center;gap:10px;padding:0 8px 45px;white-space:nowrap}
 .rail-brand strong {font:650 22px/1.1 Georgia,serif;letter-spacing:-1px}
-.app-mark {display:inline-grid;place-items:center;width:31px;height:33px;border-radius:10px 3px 10px 3px;background:#203e35;color:#def1ce;font:italic 18px Georgia,serif}
 .in-case .tabs {display:flex;flex-direction:column;gap:6px;overflow:visible;position:static;width:100%;background:none;border:0;padding:0;margin:0;box-shadow:none}
 .in-case .tabs .tab,.rail-tools {display:flex;align-items:center;gap:12px;width:100%;padding:11px 13px;border:0;border-radius:9px;background:transparent;color:#4b5b53;font:540 14px/1.2 "Segoe UI",sans-serif;cursor:pointer;transition:background .2s,transform .2s}
 .in-case .tabs .tab.active {background:#cfdccf;color:#18392c;font-weight:700}
@@ -196,7 +195,8 @@ body:not(.in-case) .panel { border-radius: 6px; box-shadow: none; }
 }
 @media(max-width:700px) {
  .desktop-crumb {display:none}
- .mobile-crumb {display:inline}
+ .desk-bar .mobile-crumb {display:inline-flex;align-items:center;gap:5px;vertical-align:middle;font:650 20px/1 Georgia,serif;letter-spacing:-.04em}
+ .mobile-crumb .dil-heart {width:20px;height:20px}
  .in-case #toast {bottom:76px;left:50%;max-width:90vw;width:max-content}
  .reading .micro {text-transform:none;letter-spacing:.035em;font-size:11px}
 }
