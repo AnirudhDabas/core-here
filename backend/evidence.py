@@ -78,19 +78,26 @@ def build_query(question: str, x: Optional[ClinicalInput]) -> str:
 
 # --------------------------------------------------------------------------- search + rerank
 
+def exa_request(query: str) -> dict:
+    return {"query": query, "numResults": PAGES, "includeDomains": ALLOWED_DOMAINS,
+            "contents": {"text": {"maxCharacters": CHUNK_CHARS * CHUNKS_PER_PAGE}}}
+
+
 def _exa_search(query: str) -> list[dict]:
     import httpx
 
     r = httpx.post(EXA_URL, headers={"x-api-key": _setting("EXA_API_KEY")}, timeout=40,
-                   json={"query": query, "numResults": PAGES, "includeDomains": ALLOWED_DOMAINS,
-                         "contents": {"text": {"maxCharacters": CHUNK_CHARS * CHUNKS_PER_PAGE}}})
+                   json=exa_request(query))
     r.raise_for_status()
     return r.json().get("results", [])
 
 
 def _allowed(url: str) -> bool:
-    host = (urlparse(url).hostname or "").lower()
-    return any(host == d or host.endswith("." + d) for d in ALLOWED_DOMAINS)
+    parsed = urlparse(url)
+    host = (parsed.hostname or "").lower()
+    return parsed.scheme in {"https", "http"} and any(
+        host == d or host.endswith("." + d) for d in ALLOWED_DOMAINS
+    )
 
 
 def _chunks(text: str) -> list[str]:
@@ -107,14 +114,9 @@ def _chunks(text: str) -> list[str]:
     return out[:CHUNKS_PER_PAGE]
 
 
-def search(question: str, x: Optional[ClinicalInput] = None, top_n: int = 5,
-           exa: Optional[Callable[[str], list[dict]]] = None, client=None) -> EvidenceResponse:
-    query = build_query(question, x)
-    key = (query, top_n)
-    if exa is None and client is None and key in _cache:
-        return _cache[key]
+def passage_candidates(pages: list[dict]) -> tuple[list[dict], list[str]]:
     warnings, candidates = [], []
-    for page in (exa or _exa_search)(query):
+    for page in pages:
         url = page.get("url", "")
         if not _allowed(url):
             warnings.append(f"dropped a result outside the allowed sites: {urlparse(url).hostname}")
@@ -122,10 +124,10 @@ def search(question: str, x: Optional[ClinicalInput] = None, top_n: int = 5,
         for chunk in _chunks(page.get("text") or ""):
             candidates.append({"url": url, "title": page.get("title") or url, "text": chunk,
                                "published_date": (page.get("publishedDate") or "")[:10] or None})
-    if not candidates:
-        return EvidenceResponse(query=query, passages=[], warnings=warnings + ["no usable passages found"])
-    ranked = (client or get_client()).rerank(model=rerank_model(), query=query,
-                                             documents=[c["text"] for c in candidates], top_n=len(candidates))
+    return candidates, warnings
+
+
+def ranked_passages(ranked, candidates: list[dict], top_n: int) -> list[Passage]:
     passages, per_url = [], {}
     for r in ranked.results:
         c = candidates[r.index]
@@ -136,7 +138,21 @@ def search(question: str, x: Optional[ClinicalInput] = None, top_n: int = 5,
         passages.append(Passage(id=pid, publisher=urlparse(c["url"]).hostname or "", relevance=round(r.relevance_score, 4), **c))
         if len(passages) == top_n:
             break
-    result = EvidenceResponse(query=query, passages=passages, warnings=warnings)
+    return passages
+
+
+def search(question: str, x: Optional[ClinicalInput] = None, top_n: int = 5,
+           exa: Optional[Callable[[str], list[dict]]] = None, client=None) -> EvidenceResponse:
+    query = build_query(question, x)
+    key = (query, top_n)
+    if exa is None and client is None and key in _cache:
+        return _cache[key]
+    candidates, warnings = passage_candidates((exa or _exa_search)(query))
+    if not candidates:
+        return EvidenceResponse(query=query, passages=[], warnings=warnings + ["no usable passages found"])
+    ranked = (client or get_client()).rerank(model=rerank_model(), query=query,
+                                            documents=[c["text"] for c in candidates], top_n=len(candidates))
+    result = EvidenceResponse(query=query, passages=ranked_passages(ranked, candidates, top_n), warnings=warnings)
     if exa is None and client is None:
         _cache[key] = result
     return result

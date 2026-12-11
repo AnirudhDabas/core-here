@@ -151,7 +151,9 @@ def verify_draft(draft: FactDraft, note_text: str) -> list[str]:
         reasons.append("source_text is not an exact quote from the note")
     if draft.unit and _norm(draft.unit) not in quote:
         reasons.append(f"unit {draft.unit!r} not written in source_text")
-    if _NUMBER.search(draft.value) and _norm(draft.value) not in quote:
+    if _NUMBER.search(draft.value) and not re.search(
+        rf"(?<![\d.,+\-]){re.escape(_norm(draft.value))}(?!\d|[.,]\d)", quote,
+    ):
         reasons.append(f"numeric value {draft.value!r} not written in source_text")
     if "normal" in draft.value.lower() and "normal" not in draft.source_text.lower():
         reasons.append("value says normal but the quote does not (unmentioned is unknown, never normal)")
@@ -251,18 +253,22 @@ THINKING_BUDGET = 4000
 MAX_ATTEMPTS = 2  # one call normally; a second only if the first returns invalid JSON
 
 
+def extraction_request(note_text: str) -> dict:
+    return {
+        "model": MODEL,
+        "messages": [{"role": "system", "content": SYSTEM_PROMPT},
+                     {"role": "user", "content": f"Note:\n<<<\n{note_text}\n>>>"}],
+        "response_format": {"type": "json_object", "json_schema": RESPONSE_SCHEMA},
+        "thinking": {"type": "enabled", "token_budget": THINKING_BUDGET},
+        "temperature": 0,
+    }
+
+
 def call_llm(note_text: str, client=None) -> list[FactDraft]:
     client = client or get_client()
     last_error: Exception | None = None
     for _ in range(MAX_ATTEMPTS):
-        resp = client.chat(
-            model=MODEL,
-            messages=[{"role": "system", "content": SYSTEM_PROMPT},
-                      {"role": "user", "content": f"Note:\n<<<\n{note_text}\n>>>"}],
-            response_format={"type": "json_object", "json_schema": RESPONSE_SCHEMA},
-            thinking={"type": "enabled", "token_budget": THINKING_BUDGET},
-            temperature=0,
-        )
+        resp = client.chat(**extraction_request(note_text))
         try:
             return DraftList.model_validate(json.loads(response_text(resp))).facts
         except (ValueError, RuntimeError) as exc:  # JSONDecodeError and ValidationError are ValueErrors

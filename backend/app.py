@@ -7,7 +7,7 @@ The UI is served at http://localhost:8000/ and the interactive API docs at http:
 
 from __future__ import annotations
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
@@ -17,6 +17,9 @@ from extraction.update import apply_update
 
 from backend import chart, context, evidence, model
 from backend.mapping import facts_to_input
+from backend.voice import _origin as voice_origin, router as voice_router
+from backend.voice_prediction import predict_snapshot
+from backend.voice_schemas import CasePredictionRequest, CasePredictionResponse
 from backend.schemas import (BriefResponse, CaseContext, ChartHistory, ClinicalInput, ContextRequest, EvidenceRequest,
                              EvidenceResponse, ExtractRequest, ExtractResponse, Health, PredictResponse, ReviewRequest,
                              ReviewResponse, UpdateRequest, UpdateResponse)
@@ -115,5 +118,18 @@ def context_brief(body: ContextRequest):
     return _cohere(lambda: context.draft_brief(ctx))
 
 
+@app.post("/voice/predict", response_model=CasePredictionResponse, tags=["voice"])
+def voice_prediction(body: CasePredictionRequest, request: Request) -> CasePredictionResponse:
+    voice_origin(request, body.analysis_run_id)
+    try:
+        artifact, source = current_model()
+    except (EOFError, ImportError, KeyError, OSError, TypeError, ValueError):
+        return CasePredictionResponse(case_id=body.case_id, case_revision=body.case_revision,
+                                      analysis_run_id=body.analysis_run_id, status="error",
+                                      error="The model artifact could not be loaded.")
+    return predict_snapshot(body, artifact, source)
+
+
 # Last, so the API routes above win. Serves frontend/index.html at "/".
+app.include_router(voice_router)
 app.mount("/", StaticFiles(directory=REPO_ROOT / "frontend", html=True), name="frontend")
