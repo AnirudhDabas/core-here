@@ -46,7 +46,7 @@ function harness(patient) {
   return {ctx, button, persistent, slot, lifecycle};
 }
 
-test('Visit Scribe mounts physician voice, closes it on leaving the tab unless pinned, and discards it when leaving the patient', async () => {
+test('Visit Scribe mounts physician voice, keeps it for same-patient tab changes, and discards it when leaving', async () => {
   const h = harness(fixture());
   runInContext('syncWorkspaceVoice(patient)', h.ctx);
   await new Promise(resolve => setImmediate(resolve));
@@ -55,16 +55,9 @@ test('Visit Scribe mounts physician voice, closes it on leaving the tab unless p
   assert.equal(h.lifecycle.mounts, 1);
   assert.equal(h.lifecycle.options.readCase().id, 'shah-demo');
   runInContext("activeTab = 'overtime'; syncWorkspaceVoice(patient);", h.ctx);
-  assert.equal(h.lifecycle.destroy, 1);
-  assert.equal(h.button.attrs['aria-expanded'], 'false');
-  h.button.onclick();
-  await new Promise(resolve => setImmediate(resolve));
-  assert.equal(h.lifecycle.mounts, 2);
-  runInContext("activeTab = 'assessment'; syncWorkspaceVoice(patient);", h.ctx);
-  assert.equal(h.lifecycle.mounts, 2);
-  assert.equal(h.lifecycle.destroy, 1);
+  assert.equal(h.lifecycle.mounts, 1);
   runInContext('syncWorkspaceVoice(null)', h.ctx);
-  assert.equal(h.lifecycle.destroy, 2);
+  assert.equal(h.lifecycle.destroy, 1);
 });
 
 test('the pinned voice control mounts a fresh turn for the new patient', async () => {

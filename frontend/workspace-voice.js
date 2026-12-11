@@ -187,18 +187,10 @@ function syncWorkspaceVoice(p) {
   if (!voiceWorkspace) return;
   const workspace = voiceWorkspace;
   if (activeTab === 'scribe' && workspace.lastTab !== 'scribe') workspace.open = true;
-  /* Opened automatically by Visit Scribe: close it on leaving the tab, unless the physician pinned it
-     with the Physician voice button or audio is still being recorded or processed. */
-  if (activeTab !== 'scribe' && workspace.lastTab === 'scribe' && workspace.open && !workspace.pinned && !workspace.panel?.isBusy?.()) {
-    workspace.open = false;
-    workspace.panel?.destroy();
-    workspace.panel = null;
-  }
   workspace.lastTab = activeTab;
   const buttons = [$('#openPhysicianVoice'), persistentButton].filter(Boolean);
   const toggle = () => {
     workspace.open = !workspace.open;
-    workspace.pinned = workspace.open;
     workspace.focusOnMount = workspace.open && !workspace.panel;
     if (!workspace.open) {
       workspace.panel?.destroy();
