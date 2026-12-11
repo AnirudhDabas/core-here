@@ -196,6 +196,7 @@ export function mountVoicePanel(host, workspace) {
   paint(null);
   return {
     focusRecord() { get('record').focus(); },
+    isBusy() { return PROCESSING_AUDIO.has(controller.turn?.status); },
     caseChanged() {
       controller.caseChanged();
       paint(controller.turn);

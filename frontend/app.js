@@ -8,6 +8,7 @@ function freshPatients(){return structuredClone(CASES).map(c=>newPatient({...c,a
 let patients=freshPatients(), storageAvailable=true;
 try {const saved=JSON.parse(localStorage.getItem(storageKey)); if(saved?.version===2 && Array.isArray(saved.patients) && saved.patients.every(p=>typeof p.id==='string' && 'extraction' in p && p.temporal && Array.isArray(p.notes)))patients=saved.patients;} catch {storageAvailable=false;}
 CASES.filter(c=>!patients.some(p=>p.id===c.id)).forEach(c=>patients.push(newPatient({...c,arrivedAt:new Date(Date.now()-(c.arrivedMinutesAgo??60)*60000).toISOString()})));
+patients.forEach(p=>{const c=CASES.find(x=>x.id===p.id);if(c){p.name=c.name;p.initials=c.initials;}});
 patients.forEach(p=>{if(!p.arrivedAt){const c=CASES.find(x=>x.id===p.id);p.arrivedAt=new Date(Date.now()-(c?.arrivedMinutesAgo??60)*60000).toISOString();}});
 let selectedId=null,view='patients',activeTab='summary',query='',filter='all',drafts={},toastTimer;
 let workspaceModelStatus = 'checking';
