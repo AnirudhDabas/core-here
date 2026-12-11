@@ -4,11 +4,11 @@ import json
 import re
 from time import perf_counter
 
-import httpx
+from starlette.concurrency import run_in_threadpool
 from fastapi import HTTPException
 
 from backend import evidence
-from backend.voice_guideline import linked_guideline_pages
+from backend import ccs_retrieval
 from backend.voice_provider import elapsed, voice_error
 from backend.voice_schemas import AnswerDraft, AnswerRequest, AnswerResponse, Turn
 from extraction.config import MODEL, response_text
@@ -58,52 +58,16 @@ def topic_query(question: str) -> str:
     )
 
 
-async def _search_pages(query: str, request_id: str) -> list[dict]:
-    key = evidence._setting("EXA_API_KEY")
-    if not key:
-        raise voice_error(503, "evidence_unconfigured", "Configure Exa to answer with supporting sources.",
-                          request_id)
-    try:
-        async with httpx.AsyncClient(timeout=8) as client:
-            result = await client.post(evidence.EXA_URL, headers={"x-api-key": key}, json=evidence.exa_request(query))
-            result.raise_for_status()
-            return result.json().get("results", [])
-    except (ValueError, httpx.HTTPError):
-        raise voice_error(502, "evidence_unavailable", "Evidence search could not return usable sources.",
-                          request_id, True) from None
-
-
-async def _retrieve(body: AnswerRequest, query: str) -> tuple[list[dict], str]:
-    passages = linked_guideline_pages(body.question)
-    configured = evidence.exa_configured()
-    if configured:
-        try:
-            pages = await _search_pages(query, body.request_id)
-        except HTTPException:
-            if not passages:
-                raise
-        else:
-            if pages:
-                return pages, "exa"
-    if not passages and not configured:
-        raise voice_error(503, "evidence_unconfigured",
-                          "No linked guideline covers this question. Configure Exa for broader source search.",
-                          body.request_id, True)
-    return passages, "linked_guideline"
-
-
 async def answer(body: AnswerRequest, client, started: float) -> AnswerResponse:
-    query = topic_query(body.question)
+    query = ccs_retrieval.case_query(topic_query(body.question), ccs_retrieval.fact_terms(body.facts), body.risk_probability)
     retrieval_start = perf_counter()
-    pages, retrieval_mode = await _retrieve(body, query)
-    candidates, _ = evidence.passage_candidates(pages)
-    if not candidates:
-        raise voice_error(422, "no_evidence", "No supporting passages were found for this question.",
-                          body.request_id, True)
+    try:
+        result = await run_in_threadpool(ccs_retrieval.retrieve, query, 5)
+    except Exception:
+        raise voice_error(502, "evidence_unavailable", "CCS retrieval failed. Retry this question.", body.request_id, True) from None
+    passages = result.passages
     rank_model = evidence.rerank_model()
-    ranked = await client.rerank(model=rank_model, query=query,
-                                 documents=[c["text"] for c in candidates], top_n=len(candidates))
-    passages = evidence.ranked_passages(ranked, candidates, 5)
+    retrieval_mode = "ccs_guidelines"
     retrieval_ms = elapsed(retrieval_start)
     if not passages:
         raise voice_error(422, "no_evidence", "No supporting passages were found for this question.",

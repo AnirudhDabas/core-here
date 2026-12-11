@@ -329,15 +329,13 @@ def test_pending_model_is_honest(client, monkeypatch, tmp_path):
 
 
 def test_answer_uses_topic_query_and_real_retrieved_ids(client, fake, monkeypatch):
-    from backend import evidence
-    page = {"url": "https://ccs.ca/review", "text": "A long synthetic excerpt. " * 12}
-    retrieve = AsyncMock(return_value=[page])
-    monkeypatch.setattr(voice_answer, "_search_pages", retrieve)
-    monkeypatch.setattr(evidence, "exa_configured", lambda: True)
-    candidates, _ = evidence.passage_candidates([page])
-    rank = SimpleNamespace(results=[SimpleNamespace(index=0, relevance_score=0.9)])
-    pid = evidence.ranked_passages(rank, candidates, 1)[0].id
-    fake.rerank.return_value = rank
+    from unittest.mock import Mock
+    from backend import ccs_retrieval as ccs
+    from backend.schemas import EvidenceResponse, Passage
+    page = ccs.catalog()[0]
+    pid = page["id"]
+    retrieve = Mock(return_value=EvidenceResponse(query="demo", passages=[Passage(**page, relevance=0.9)]))
+    monkeypatch.setattr(ccs, "retrieve", retrieve)
     fake.chat.return_value = reply({"items": [
         {"kind": "answer", "text": "Fictional grounded response", "fact_ids": ["ckd"], "passage_ids": [pid]},
         {"kind": "clinician_review", "text": "Unknown citation", "fact_ids": [], "passage_ids": ["fake"]},
@@ -346,36 +344,18 @@ def test_answer_uses_topic_query_and_real_retrieved_ids(client, fake, monkeypatc
     res = client.post("/voice/answer", json={**TURN, "facts": [fact("ckd", "ckd", "CKD")],
                                             "question": "Could PATIENT_IDENTIFIER's kidney disease explain the troponin?"})
     assert res.status_code == 200
-    assert "PATIENT_IDENTIFIER" not in retrieve.await_args.args[0]
+    assert "PATIENT_IDENTIFIER" not in retrieve.call_args.args[0]
     assert [p["url"] for p in res.json()["passages"]] == [page["url"]]
     assert len(res.json()["items"]) == 1
     assert res.json()["status"] == "draft_for_clinician_review"
-    assert res.json()["retrieval_mode"] == "exa"
+    assert res.json()["retrieval_mode"] == "ccs_guidelines"
 
 
-def test_linked_guideline_fallback_has_labeled_real_source(client, fake, monkeypatch):
-    from backend import evidence
-    from backend.voice_guideline import ARTICLE_URL, linked_guideline_pages
-
-    monkeypatch.setattr(evidence, "exa_configured", lambda: False)
-    exa = AsyncMock(side_effect=AssertionError("no Exa call expected"))
-    monkeypatch.setattr(voice_answer, "_search_pages", exa)
-    question = "Could kidney disease explain the elevated troponin?"
-    candidates, _ = evidence.passage_candidates(linked_guideline_pages(question))
-    rank = SimpleNamespace(results=[SimpleNamespace(index=0, relevance_score=0.9)])
-    pid = evidence.ranked_passages(rank, candidates, 1)[0].id
-    fake.rerank.return_value = rank
-    fake.chat.return_value = reply({"items": [{"kind": "answer", "text": "Fictional draft.",
-                                               "fact_ids": ["ckd"], "passage_ids": [pid]}]})
-    res = client.post("/voice/answer", json={**TURN, "question": question, "facts": [fact("ckd", "ckd", "CKD")]})
-    assert res.status_code == 200
-    answer = res.json()
-    assert answer["retrieval_mode"] == "linked_guideline" and answer["passages"][0]["url"] == ARTICLE_URL
-    assert "elevations in hs-cTn" in answer["passages"][0]["text"]
-    assert answer["items"][0]["fact_ids"] == ["ckd"]
-    exa.assert_not_awaited()
-
-    unavailable = client.post("/voice/answer", json={**TURN, "question": "What should I know about COPD?", "facts": []})
-    assert unavailable.status_code == 503
-    assert unavailable.json()["detail"]["code"] == "evidence_unconfigured"
-    fake.chat.assert_awaited_once()
+def test_voice_retrieval_failure_is_explicit(client, fake, monkeypatch):
+    from unittest.mock import Mock
+    from backend import ccs_retrieval
+    monkeypatch.setattr(ccs_retrieval, "retrieve", Mock(side_effect=RuntimeError("offline")))
+    response = client.post("/voice/answer", json={**TURN, "question":"Review these findings", "facts":[]})
+    assert response.status_code == 502
+    assert response.json()["detail"]["code"] == "evidence_unavailable"
+    fake.chat.assert_not_awaited()

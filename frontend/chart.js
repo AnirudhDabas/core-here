@@ -112,7 +112,7 @@ async function pullChart(p) {
       if (!r.ok) throw new Error('Could not load the note for this patient.');
       p.noteText = (await r.text()).split('\n').filter(line => !line.startsWith('#')).join('\n').trim();
     }
-    if (!p.noteText) throw new Error('This patient has no note to extract from. Add one in Encounter notes.');
+    if (!p.noteText) throw new Error('This patient has no note to extract from. Add one in Notes.');
     if (p.fhirId) {
       step('Fetching past records from the chart (FHIR)…');
       try { p.history = await api('/chart/history?patient_id=' + encodeURIComponent(p.fhirId)); }

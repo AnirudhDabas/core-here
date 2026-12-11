@@ -164,17 +164,32 @@ def test_query_has_findings_but_no_identifiers():
     assert "Shah" not in q and "64" not in q
 
 
-def test_search_filters_sites_and_ranks():
-    from backend import evidence
-    long = lambda word: " ".join(f"Sentence {i} about {word} and troponin interpretation in adults." for i in range(12))
-    pages = [{"url": "https://www.ahajournals.org/doi/x", "title": "A", "text": long("kidney"), "publishedDate": "2018-09-25T00:00:00.000Z"},
-             {"url": "https://evil.example.com/x", "title": "B", "text": long("kidney")},
-             {"url": "https://pmc.ncbi.nlm.nih.gov/articles/1/", "title": "C", "text": long("liver")}]
-    r = evidence.search("troponin in CKD?", None, top_n=3, exa=lambda q: pages, client=_FakeRerank())
-    assert r.passages and all("example.com" not in p.url for p in r.passages)
-    assert r.passages[0].publisher == "www.ahajournals.org" and r.passages[0].published_date == "2018-09-25"
-    assert all(p.status == "external_not_reviewed" for p in r.passages)
-    assert any("evil.example.com" in w for w in r.warnings)
+def test_ccs_retrieves_by_embed_then_rerank(monkeypatch):
+    from types import SimpleNamespace as NS
+    from backend import ccs_retrieval as ccs
+    calls = []
+    source = ccs.catalog()[-1]
+    class Client:
+        def embed(self, **kw):
+            calls.append(kw["input_type"])
+            vectors = [[1, 0] if source["text"] in t or kw["input_type"] == "search_query" else [0, 1] for t in kw["texts"]]
+            return NS(embeddings=NS(float_=vectors))
+
+        def rerank(self, **kw):
+            assert len(kw["documents"]) == 12 and source["text"] in kw["documents"][0]
+            return NS(results=[NS(index=0, relevance_score=0.93)])
+    monkeypatch.setattr(ccs, "get_client", Client)
+    ccs.document_index.cache_clear()
+    try:
+        query = ccs.case_query("Guidelines?", "rising troponin", 0.28)
+        assert "28.00%" in query and "rising troponin" in query
+        for _ in range(2):
+            result = ccs.retrieve(query, 1)
+            assert result.passages[0].url == source["url"]
+        assert calls == ["search_document", "search_query", "search_query"]
+        assert {p["url"].split("#")[0] for p in ccs.catalog()} == {url for _, url in ccs.SOURCES.values()}
+    finally:
+        ccs.document_index.cache_clear()
 
 
 def test_review_items_with_unknown_citations_are_dropped():

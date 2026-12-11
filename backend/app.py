@@ -16,6 +16,8 @@ from extraction.extract import extract
 from extraction.update import apply_update
 
 from backend import board, chart, context, evidence, model, tables
+from backend import ccs_retrieval
+from backend.translate import router as translation_router
 from backend.mapping import facts_to_input
 from backend.voice import _origin as voice_origin, router as voice_router
 from backend.voice_prediction import predict_snapshot
@@ -25,6 +27,7 @@ from backend.schemas import (BriefResponse, CaseContext, ChartHistory, ClinicalI
                              ReviewResponse, UpdateRequest, UpdateResponse)
 
 app = FastAPI(title="bettER API", version="0.1.0")
+app.include_router(translation_router)
 # The frontend is a static file (file:// or any local port), so allow any origin. No cookies are used.
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
 
@@ -133,16 +136,26 @@ def update_facts(body: UpdateRequest):
 
 @app.post("/evidence/search", response_model=EvidenceResponse)
 def evidence_search(body: EvidenceRequest):
-    """Exa search on the allowed sites, reranked by Cohere. Results are external and not reviewed."""
-    if not evidence.exa_configured():
-        raise HTTPException(503, "Exa is not configured: set EXA_API_KEY in .env")
-    return _cohere(lambda: evidence.search(body.question, body.model_input, body.top_n))
+    findings = ccs_retrieval.fact_terms(body.facts)
+    probability = None
+    if body.model_input is not None:
+        findings = "; ".join(filter(None, [evidence.describe_findings(body.model_input), findings]))
+        probability = predict(body.model_input).probability
+    query = ccs_retrieval.case_query(body.question, findings, probability)
+    return _cohere(lambda: ccs_retrieval.retrieve(query, body.top_n))
 
 
 @app.post("/review/draft", response_model=ReviewResponse)
 def review_draft(body: ReviewRequest):
     """Cohere drafts review items that cite the given facts and passages; unknown citations are dropped."""
-    return _cohere(lambda: evidence.draft_review_items(body.facts, body.passages))
+    known = {p["id"]: p for p in ccs_retrieval.catalog()}
+    passages = []
+    for submitted in body.passages:
+        row = known.get(submitted.id)
+        if row is None or submitted.text != row["text"] or submitted.url != row["url"]:
+            raise HTTPException(422, "Review drafts require passages retrieved from the CCS collection.")
+        passages.append(submitted.model_copy(update=row))
+    return _cohere(lambda: evidence.draft_review_items(body.facts, passages))
 
 
 @app.get("/chart/history", response_model=ChartHistory)

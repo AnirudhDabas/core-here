@@ -37,6 +37,7 @@ function confirmedVoiceSnapshot(p) {
     facts: [...facts.values()], observations, can_update: p.confirmed && !busy.has(p.id),
     selected_observation_id: chartSelection.get(p.id) ?? null,
     model_overrides: p.modelOverrides ?? difference(),
+    guideline_probability: p.confirmed && p.predictedRevision === p.revision && workspaceModelStatus === 'ready' ? p.prediction?.probability : null,
     model_available: workspaceModelStatus === 'ready',
     source_events: p.voiceSourceEvents, applied_proposal_ids: p.appliedVoiceProposals,
     prediction: p.prediction, assessment: p.voiceAssessment,
