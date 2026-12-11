@@ -104,7 +104,6 @@ function setTab(tab) {
 function render(){document.body.classList.toggle('in-case',Boolean(selectedId));closeConversationInput();cleanupToolUrls();sidebar(); if(!selectedId)syncWorkspaceVoice(null); if(view==='settings'){renderSettings();return;} if(!selectedId){$('#breadcrumb').innerHTML='Workspace <span>/</span> My patients';renderRoster();}else{const p=current();if(!p){showPatients();return;}markSeen(p);$('#breadcrumb').innerHTML=`My patients <span>/</span> ${escapeHtml(p.name)}`;renderPatient(p);}}
 function renderRoster(){
  $('#main').innerHTML=`<div class="board-head"><div><h1>My patients</h1><p class="board-sub" id="boardSub"></p></div><div class="board-actions"><button class="button small spark" id="handoffBtn" title="Cohere drafts a cited shift handoff from the board">Handoff summary</button><button class="button small" id="advanceClock" title="Demo: move the clock forward 30 minutes">◷ +30 min</button><button class="button primary small" id="addPatient"><span class="plus" aria-hidden="true">+</span>Add patient</button></div></div>
- <section class="arrival-window" aria-label="Six-hour case timeline"><div class="window-intro"><span class="kicker">Mr. Shah · Challenge encounter</span><h2>The first six hours</h2><p>Follow the troponin results from arrival through the six-hour chart window.</p><a href="how.html">Explore how Dil-agent works <span aria-hidden="true">↗</span></a></div><div><div class="window-status" id="windowStatus"></div><six-hour-window id="rosterWindow"></six-hour-window></div></section>
  <div class="kpis" role="group" aria-label="Filter patients" id="kpis"></div>
  <section class="panel board"><div class="board-toolbar"><label class="search"><span class="search-lens" aria-hidden="true"></span><input type="search" id="patientSearch" aria-label="Search patients by name, record ID, or location" placeholder="Search name, record ID, or bed…" value="${escapeHtml(query)}"></label><label class="sort-label">Sort by <select id="rosterSort">${ROSTER_SORTS.map(([id,label])=>`<option value="${id}" ${rosterSort===id?'selected':''}>${label}</option>`).join('')}</select></label></div><div id="directoryRows"></div><div class="table-foot"><span id="resultCount"></span><span>Likelihood is the model’s probability of MI at presentation from the first 6 h of information, scored once the chart is confirmed.${cutoffs(.05)?'':' Set Low/High cut-offs in Settings for labels.'}</span></div></section>${!storageAvailable?'<p class="notice">Browser storage unavailable. Changes are kept only for this session.</p>':''}`;
  $('#addPatient').onclick=()=>$('#newPatientDialog').showModal();
@@ -115,11 +114,6 @@ function renderRoster(){
  renderRows();
 }
 function renderRows(){
- const windowGraph = $('#rosterWindow'), shah = patients.find(p=>p.id==='shah-demo');
- if (windowGraph && shah) {
-   windowGraph.setReadings(troponinObservations(shah,6));
-   $('#windowStatus').textContent=shah.confirmed?'Confirmed chart':'Admission note · awaiting confirmation';
- }
  const scrollLeft = $('#directoryRows .table-wrap')?.scrollLeft || 0;
  watchBaseline();
  const active=patients.filter(isOnActiveRoster);
