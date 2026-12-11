@@ -10,13 +10,12 @@
 /* ---- fit the wider roster ---- */
 table.roster th,table.roster td{padding-left:14px;padding-right:14px}
 table.roster th:first-child,table.roster td:first-child{padding-left:22px}
-table.roster td:nth-child(2){max-width:150px;white-space:normal;line-height:1.4}
+table.roster td:nth-child(3){max-width:150px;white-space:normal;line-height:1.4}
 table.roster td:last-child{padding-right:22px}
 table.roster td:first-child{min-width:280px;max-width:320px;white-space:normal}
-table.roster td:nth-child(4){white-space:normal;max-width:150px}
+table.roster td:nth-child(5){white-space:normal;max-width:150px}
 .roster-flag{white-space:normal;border-radius:8px}
 .win{min-width:112px}
-table.roster td:nth-child(6){white-space:normal;max-width:110px;line-height:1.35}
 .table-wrap{overflow-x:auto}
 
 /* ---- new-result flag ---- */
@@ -105,7 +104,7 @@ table.roster tbody tr{cursor:pointer}
 table.roster tbody tr:hover td{background:#fafcf8}
 table.roster tr.has-new:hover td{background:#fff5f2}
 table.roster td:first-child{min-width:300px;max-width:380px}
-table.roster td:nth-child(2){max-width:none;white-space:nowrap}
+table.roster td:nth-child(3){max-width:none;white-space:nowrap}
 table.roster .mini-avatar{width:32px;height:32px;border-radius:9px}
 .inline-meta{display:inline!important;font-size:11px;color:var(--muted);margin-left:4px}
 .concern{display:block;font-size:11px;color:#5d6b67;margin-top:1px}
@@ -177,3 +176,57 @@ table.roster .mini-avatar{width:32px;height:32px;border-radius:9px}
 .handoff-dropped summary{cursor:pointer}
 .handoff-foot{font-size:11px;color:var(--muted);margin-top:12px}
 @media(max-width:640px){.handoff-point{grid-template-columns:1fr;gap:2px}}
+
+/* ===== Care status ===== */
+table.roster td:nth-child(2){white-space:normal;min-width:140px;max-width:165px}
+table.roster td:first-child{min-width:250px;max-width:320px}
+.care-status{--cs:#6f7d6c;--cs-bg:#f0f3ef;--cs-line:#dfe5dc;display:inline-flex;flex-direction:column;align-items:flex-start;cursor:default}
+.care-status.amber{--cs:#7a4f12;--cs-bg:var(--mid-bg);--cs-line:#efd9a8}
+.care-status.blue{--cs:#2f5c88;--cs-bg:#eef5fc;--cs-line:#cfe1f3}
+.care-status.green{--cs:var(--low);--cs-bg:var(--low-bg);--cs-line:#cfe6d7}
+.care-status.violet{--cs:#5b3f8c;--cs-bg:#f3eefb;--cs-line:#ddd0f2}
+.care-status.red{--cs:#8f2d22;--cs-bg:#fdeceb;--cs-line:#f4c6c0}
+.cs-pill{position:relative;display:inline-flex!important;flex-direction:row!important;align-items:center;gap:6px!important;margin:0!important;padding:3px 9px 3px 8px;border-radius:999px;background:var(--cs-bg);border:1px solid var(--cs-line);color:var(--cs);cursor:pointer;font-size:11px!important;font-weight:650!important;white-space:nowrap;line-height:1.45}
+.care-status.auto .cs-pill{border-style:dashed}
+.cs-pill:hover{filter:brightness(.97)}
+.cs-pill:has(select:focus-visible){outline:3px solid #67a6bb;outline-offset:1px}
+.cs-dot{width:6px;height:6px;border-radius:50%;background:currentColor;flex:none}
+.cs-caret{font-size:8px;opacity:.65}
+.cs-pill select{position:absolute;inset:0;width:100%!important;height:100%;opacity:0;cursor:pointer;padding:0!important;min-height:0!important;border:0!important;font-size:12px}
+.cs-mini{display:block;font-size:9.5px;color:var(--muted);margin-top:3px;text-align:center;width:100%}
+.care-status.red .cs-dot{animation:flagPulse 1.6s ease-in-out infinite}
+.care-status.stale .cell-sub{color:var(--high);font-weight:600}
+.care-status .cell-sub{max-width:165px;white-space:normal;line-height:1.3}
+.patient-actions .care-status{margin-right:2px}
+.patient-actions .cs-pill{font-size:12px!important;padding:7px 12px 7px 11px}
+@media(prefers-reduced-motion:reduce){.care-status.red .cs-dot{animation:none}}
+@media(max-width:1350px){table.roster td:first-child{min-width:215px}table.roster td:nth-child(2){min-width:0}.care-status .cell-sub{max-width:140px}}
+/* keep the six-column board within the screen */
+table.roster td:nth-child(4){white-space:normal;max-width:165px}
+table.roster td:nth-child(4) .cell-sub{line-height:1.3}
+.next-action{max-width:190px}
+.win{min-width:130px}
+@media(max-width:1350px){.next-action{max-width:150px}.win{min-width:104px}table.roster td:nth-child(4){max-width:140px}table.roster td:nth-child(5){max-width:120px}table.roster th,table.roster td{padding-left:10px;padding-right:10px}table.roster td:first-child{padding-left:16px}}
+@media(max-width:1350px){.care-status .cell-sub{max-width:116px}.next-action{max-width:140px}}
+@media(max-width:1350px){table.roster td:first-child{min-width:200px}}
+
+/* care status in the patient record */
+.summary-status{display:flex;align-items:center;flex-wrap:wrap;gap:10px;margin:-6px 0 16px}
+.summary-status .eyebrow{margin:0}
+.summary-status .cs-mini{display:none}
+.summary-status .ss-why{font-size:11.5px;color:var(--muted)}
+.care-panel .panel-head{align-items:flex-start}
+.care-panel .cs-mini{display:none}
+.care-panel .cs-why{font-size:12px;margin:0}
+.care-status.stale + .card-body .cs-why,.care-panel:has(.care-status.stale) .cs-why{color:var(--high);font-weight:600}
+.cs-suggest{margin-top:8px}
+.cs-history{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:10px}
+.cs-history li{display:flex;gap:10px;align-items:flex-start;font-size:11.5px}
+.cs-history strong{font-weight:600;display:block}
+.cs-history small{display:block;color:var(--muted);font-size:10px;margin-top:2px}
+.cs-hist-dot{width:8px;height:8px;border-radius:50%;margin-top:4px;flex:none;background:#a7b2a5}
+.cs-hist-dot.amber{background:var(--mid)} .cs-hist-dot.blue{background:#4a7bab} .cs-hist-dot.green{background:var(--low)} .cs-hist-dot.violet{background:#7a5bb0} .cs-hist-dot.red{background:var(--high)}
+.cs-empty{margin-top:0}
+.recent-status{display:inline-block;width:6px;height:6px;border-radius:50%;margin-right:5px;vertical-align:1px;background:#a5bbb1}
+.recent-status.amber{background:#e0b25e} .recent-status.blue{background:#8fb8e0} .recent-status.green{background:#8fd0a8} .recent-status.violet{background:#c0a6ec} .recent-status.red{background:#f08a7c}
+.recent small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:150px}

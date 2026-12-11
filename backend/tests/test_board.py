@@ -134,3 +134,14 @@ def test_ask_falls_back_to_command_a_plus():
     fake = Flaky([_resp(text="none"), _resp(json.dumps(final))])
     out = board.ask(board.AskRequest(patients=_patients(), question="anyone overdue?"), client=fake)
     assert out.model == board.MODEL and out.answer == "No one is overdue."
+
+
+def test_care_status_is_on_the_board_and_filterable():
+    ps = _patients()
+    ps[0].care_status, ps[0].care_status_set_by_team = "Cardiology consult", True
+    ps[1].care_status = "Awaiting work-up"
+    text = " ".join(t for _, t in board.patient_items(ps[0]))
+    assert "Care status: Cardiology consult (set by the care team)." in text
+    hits = board.filter_patients(ps, board.FilterArgs(care_status="cardiology consult"))
+    assert [p.id for p in hits] == ["shah-demo"]
+    assert "Cardiology consult" in board.FILTER_SCHEMA["properties"]["care_status"]["enum"]

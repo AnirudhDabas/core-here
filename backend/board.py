@@ -62,6 +62,12 @@ class BoardPatient(BaseModel):
     flag: Optional[str] = None
     next_action: Optional[str] = None
     next_action_urgency: Optional[str] = None
+    care_status: Optional[str] = Field(None, description="care status label shown on the board")
+    care_status_set_by_team: bool = False
+
+
+CARE_STATUSES = ["Awaiting work-up", "Pending results", "Under monitoring", "Stable",
+                 "Cardiology consult", "Cath lab activated", "Admitted", "Ready for discharge"]
 
 
 class BoardRequest(BaseModel):
@@ -127,6 +133,8 @@ def patient_items(p: BoardPatient) -> list[tuple[str, str]]:
         lines.append("Recorded conditions: " + ", ".join(p.comorbidities) + ".")
     if p.top_drivers:
         lines.append("Largest model contributions: " + "; ".join(p.top_drivers) + ".")
+    if p.care_status:
+        lines.append(f"Care status: {p.care_status}" + (" (set by the care team)." if p.care_status_set_by_team else " (suggested by the board from the results so far)."))
     if p.flag:
         lines.append(f"Board flag: {p.flag}.")
     if p.next_action:
@@ -262,6 +270,7 @@ class FilterArgs(BaseModel):
     needs_action_now: Optional[bool] = None
     chart_pulled: Optional[bool] = None
     ecg_finding: Optional[Literal["st_elevation", "st_depression", "t_inverted", "q_pathological"]] = None
+    care_status: Optional[str] = None
     sort_by: Optional[Literal["probability", "time_since_arrival", "repeat_troponin_due"]] = None
 
 
@@ -286,6 +295,7 @@ def filter_patients(patients: list[BoardPatient], a: FilterArgs) -> list[BoardPa
             a.needs_action_now is None or ((p.next_action_urgency == "now") == a.needs_action_now),
             a.chart_pulled is None or p.chart_pulled == a.chart_pulled,
             a.ecg_finding is None or bool(p.ecg and p.ecg.get(a.ecg_finding)),
+            a.care_status is None or (p.care_status or "").lower() == a.care_status.lower(),
         ]
         return all(checks)
 
@@ -308,6 +318,7 @@ FILTER_SCHEMA = {"type": "object", "properties": {
     "repeat_troponin_due_within_min": _NUM, "repeat_troponin_overdue": _BOOL, "window_left_below_min": _NUM,
     "new_result_unseen": _BOOL, "needs_action_now": _BOOL, "chart_pulled": _BOOL,
     "ecg_finding": {"type": "string", "enum": ["st_elevation", "st_depression", "t_inverted", "q_pathological"]},
+    "care_status": {"type": "string", "enum": CARE_STATUSES},
     "sort_by": {"type": "string", "enum": ["probability", "time_since_arrival", "repeat_troponin_due"]},
 }, "required": []}
 
