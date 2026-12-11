@@ -234,10 +234,21 @@ function sourceMarkup(p) {
     return `${sources.length > 1 ? `<p class="section-label">${escapeHtml(src.title.toUpperCase())}</p>` : ''}<div class="source-text">${body || '<span class="muted">No note text.</span>'}</div>`;
   }).join('');
 }
+/* Past records are normally fetched when the chart is pulled. A chart restored from a saved extraction skips
+   that step, so fetch them the first time the panel is shown. One attempt per patient per page load. */
+const historyAsked = new Set();
+function ensureHistory(p) {
+  if (!p.fhirId || p.history || historyAsked.has(p.id)) return;
+  historyAsked.add(p.id);
+  api('/chart/history?patient_id=' + encodeURIComponent(p.fhirId))
+    .then(h => { p.history = h; p.historyError = null; }, e => { p.historyError = e.message; })
+    .finally(() => { persist(); if (selectedId === p.id && activeTab === 'chart') render(); });
+}
 function historyMarkup(p) {
+  ensureHistory(p);
   if (!p.fhirId) return '<section class="panel"><div class="panel-head"><div><h2>Past records</h2><p>No chart identifier for this patient</p></div></div><div class="card-body muted" style="font-size:12px">Past records are fetched by FHIR patient id. None was entered at intake.</div></section>';
   const h = p.history;
-  if (!h) return `<section class="panel"><div class="panel-head"><div><h2>Past records</h2><p>FHIR patient <code>${escapeHtml(p.fhirId)}</code></p></div></div><div class="card-body muted" style="font-size:12px">${p.historyError ? 'Could not be fetched: ' + escapeHtml(p.historyError) : 'Not fetched yet.'}</div></section>`;
+  if (!h) return `<section class="panel"><div class="panel-head"><div><h2>Past records</h2><p>FHIR patient <code>${escapeHtml(p.fhirId)}</code></p></div></div><div class="card-body muted" style="font-size:12px">${p.historyError ? 'Could not be fetched: ' + escapeHtml(p.historyError) : 'Fetching past records…'}</div></section>`;
   const kinds = {condition: 'Problem list', lab: 'Past labs', ecg: 'Past ECG', report: 'Reports', encounter: 'Past visits'};
   return `<section class="panel"><div class="panel-head"><div><h2>Past records</h2><p>FHIR patient <code>${escapeHtml(h.patient_id)}</code> · via ${h.transport === 'mcp' ? 'chart MCP server' : 'local store'}${h.fictional ? ' · invented demo records' : ''}</p></div><span class="pill">Context only</span></div><div class="card-body"><p class="tool-hint" style="margin-top:0">Past records are shown for comparison. They are never a model input.</p>${Object.entries(kinds).map(([kind, title]) => { const items = h.items.filter(i => i.kind === kind); return items.length ? `<p class="section-label">${title.toUpperCase()}</p>` + items.map(i => `<div class="data-row"><span>${escapeHtml(i.label)}${i.date ? `<small class="history-date">${escapeHtml(i.date)}${i.date_meaning ? ' · ' + escapeHtml(i.date_meaning) : ''}</small>` : ''}</span><strong>${i.value !== null && i.value !== undefined ? numberLabel(i.value) + ' ' + escapeHtml(i.unit) : escapeHtml(i.text || '')}<small class="history-date">${escapeHtml(i.source)}</small></strong></div>`).join('') : ''; }).join('')}${(h.warnings || []).map(w => `<p class="time-alert">${escapeHtml(w)}</p>`).join('')}</div></section>`;
 }

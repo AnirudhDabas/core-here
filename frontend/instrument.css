@@ -387,3 +387,11 @@ body:has(#illustrativeBanner:not([hidden])) {--model-strip:27px}
 @media (max-width:700px){.factor-list li {grid-template-columns:1fr 40px 50px}.factor-bar {display:none}.factor-sheet,.practice-sheet {padding:15px 17px}}
 .practice-sheet textarea {min-height:0;height:76px}
 .factor-rows .driver {padding:7px 0;border-top:1px solid #e6ebe3}
+.verdict-log {margin-top:22px}.verdict-log ol {list-style:none;margin:6px 0 0;padding:0}
+.verdict-log li {display:flex;gap:10px;align-items:baseline;padding:8px 0;border-top:1px solid var(--line);font-size:14px}
+.verdict-log li p {margin:2px 0}.verdict-log li small {color:var(--muted);font-size:12px}
+.practice-all {float:right;font-size:12px;padding:0}
+.similar-verdicts {padding:16px 22px 18px;border-top:1px solid var(--line)}
+.similar-verdicts article {padding:9px 0;border-bottom:1px solid #e6ebe3;font-size:14px}.similar-verdicts article p {margin:2px 0}
+.similar-verdicts article small {color:var(--muted);font-size:12px}
+.practice-links {display:flex;gap:22px;flex-wrap:wrap;margin-top:14px;padding-top:10px;border-top:1px solid #dfe0d3}
