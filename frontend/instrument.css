@@ -387,3 +387,12 @@ body:has(#illustrativeBanner:not([hidden])) {--model-strip:27px}
 @media (max-width:700px){.factor-list li {grid-template-columns:1fr 40px 50px}.factor-bar {display:none}.factor-sheet,.practice-sheet {padding:15px 17px}}
 .practice-sheet textarea {min-height:0;height:76px}
 .factor-rows .driver {padding:7px 0;border-top:1px solid #e6ebe3}
+#rosterCopilot {margin-top:12px;border:1px solid #527467;color:#eff5e9;flex-shrink:0}
+#rosterCopilot:hover,#rosterCopilot:focus-visible {background:#31574b}
+#copilotPatients {width:min(410px,calc(100% - 32px));max-height:80dvh;overflow:auto}
+#copilotPatientList {display:grid;margin-top:12px}
+#copilotPatientList button {display:flex;align-items:center;justify-content:space-between;gap:12px;border:0;border-top:1px solid var(--line);padding:12px 8px;background:transparent;color:var(--ink);text-align:left}
+#copilotPatientList button:hover,#copilotPatientList button:focus-visible {background:#eaf0e6}
+#copilotPatientList small {color:var(--muted)}
+@media(max-width:750px){#rosterCopilot {width:42px;height:42px;margin:0;padding:0;justify-content:center}#rosterCopilot .label{display:none}}
+@media(max-width:400px){.sidebar{gap:5px;padding-inline:9px}}

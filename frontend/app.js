@@ -238,3 +238,19 @@ document.addEventListener('keydown', event => {
 
 
 void loadShahExtraction();
+$('#rosterCopilot').onclick = () => {
+  const list = $('#copilotPatientList');
+  list.innerHTML = patients.map(p => `<button type="button" data-case="${escapeHtml(p.id)}"><strong>${escapeHtml(p.name)}</strong><small>${escapeHtml(p.bed)}</small></button>`).join('');
+  $('#copilotPatients').showModal();
+  list.querySelector('button')?.focus();
+};
+$('#copilotPatientList').onclick = event => {
+  const choice = event.target.closest('button[data-case]');
+  if (!choice || !patients.some(p => p.id === choice.dataset.case)) return;
+  $('#copilotPatients').close();
+  openPatient(choice.dataset.case);
+  voiceWorkspace.open = true;
+  voiceWorkspace.focusOnMount = !voiceWorkspace.panel;
+  syncWorkspaceVoice(current());
+  voiceWorkspace.panel?.focusRecord();
+};
