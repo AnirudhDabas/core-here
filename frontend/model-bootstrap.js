@@ -6,5 +6,6 @@
   } catch { /* Offline chart review remains available. */ }
   const script = document.createElement('script');
   script.src = 'app.js';
+  script.onload = () => document.dispatchEvent(new Event('workspace-ready'));
   document.head.append(script);
 })();

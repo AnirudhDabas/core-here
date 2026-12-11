@@ -168,7 +168,7 @@ class Status(BaseModel):
 
 
 def _hm(ms: float) -> str:
-    return time.strftime('%-I:%M %p', time.localtime(ms / 1000))
+    return time.strftime('%I:%M %p', time.localtime(ms / 1000)).lstrip('0')
 
 
 def missed(m: dict, now_ms: Optional[float] = None) -> tuple[list[float], list[float]]:
