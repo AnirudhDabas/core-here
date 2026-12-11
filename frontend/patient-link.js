@@ -95,6 +95,29 @@ async function pollPatientSurveys() {
     // One call for every open link: it may have been created here, in the patient view or on a phone.
     let all;
     try { all = await api('/patient-view/links'); } catch { return; }
+    try {   // pain check-ins by text: keep the latest status for the board
+      const checks = await api('/pain-checks');
+      let changed = false;
+      for (const p of patients) {
+        const c = checks.find(x => x.patient_id === p.id) || null, before = JSON.stringify(p.painCheck || null);
+        if (JSON.stringify(c) !== before) {
+          const newFlag = c?.flags?.find(f => !(p.painCheck?.flags || []).includes(f));
+          p.painCheck = c; changed = true;
+          if (newFlag) toast(`${p.name}: ${newFlag}`);
+        }
+      }
+      if (changed) {
+        persist();
+        if (view === 'patients' && !selectedId && document.getElementById('directoryRows')) renderRows();
+        const open = selectedId && patients.find(p => p.id === selectedId);
+        const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName || '');
+        if (view === 'patients' && open && activeTab === 'summary' && !typing) {   // redraw just the pain card
+          const old = document.getElementById('pvPain'), html = painTrendMarkup(open);
+          if (old) html ? old.outerHTML = html : old.remove();
+          else if (html) { const host = document.getElementById('pvCard'); host ? host.insertAdjacentHTML('afterend', html) : document.getElementById('patientContent')?.insertAdjacentHTML('afterbegin', html); }
+        }
+      }
+    } catch {}
     const byPatient = new Map(all.map(l => [l.patient_id, l]));
     for (const p of patients) {
       const found = byPatient.get(p.id);
@@ -124,6 +147,11 @@ function surveySuggestions(p, s) {
     .map(([k, v]) => ({key: k, label: MODEL_INPUT_LABELS[k], now: p.input.symptoms?.[k] ?? false, patient: v}));
 }
 function patientSaysMarkup(p) {          // one line on the board
+  const pc = p.painCheck, pcLast = pc?.ratings?.filter(r => r.score != null).at(-1) || (pc?.ratings?.at(-1) && {note: true});
+  const text = pc && (pc.flags.length || pcLast) ? `<span class="pv-chip ${pc.flags.length ? 'worry' : ''}" title="Pain check-ins by text${pc.active ? ' every ' + pc.interval_min + ' min' : ' (off)'}">📱 ${escapeHtml(pc.flags.length ? pc.flags.join(' · ') : (pcLast.score != null ? 'Pain ' + pcLast.score + '/5 by text' : 'Note from the patient'))}</span>` : '';
+  return text + patientSurveyChip(p);
+}
+function patientSurveyChip(p) {
   const s = latestSurvey(p);
   if (!s) return p.patientLink ? '<span class="pv-chip quiet" title="Patient view shared; no answers yet">▦ Patient view shared</span>' : '';
   const worry = s.flags.length > 0;
@@ -151,6 +179,14 @@ function surveyCardMarkup(p) {
       <p class="tool-hint">The model was trained on symptoms at presentation. Use what the patient reports now only if it reflects the presentation.</p></div>` : ''}
     </div></section>`;
 }
+function painTrendMarkup(p) {             // pain over time from text check-ins and survey answers
+  if (typeof painPoints !== 'function') return '';
+  const pts = painPoints(p.painCheck?.ratings);
+  if (!pts.length && !(p.painCheck?.ratings || []).some(r => r.note || r.said)) return '';
+  const pc = p.painCheck;
+  return `<section class="panel pv-card" id="pvPain"><div class="panel-head"><div><h2>Pain check-ins by text</h2><p>${pc?.active ? `Every ${pc.interval_min} min · 1 = none or mild, 5 = worst · nurse can turn these off` : '1 = none or mild, 5 = worst'}</p></div>
+      ${pc?.flags?.length ? `<span class="pv-flag">${escapeHtml(pc.flags.join(' · '))}</span>` : ''}</div><div class="card-body">${pts.length ? painChartMarkup(pts, {title: 'Chest pain, 1–5'}) : ''}${painNotesMarkup(pc?.ratings, {limit: 4})}</div></section>`;
+}
 function applySurveySuggestions(p, keys) {
   const s = latestSurvey(p); if (!s || !p.input) return;
   const symptoms = {...(p.input.symptoms || {})}, changed = [];
@@ -174,6 +210,8 @@ function mountPatientLink(p) {
     const host = document.getElementById('patientContent');
     const card = surveyCardMarkup(p);
     if (host && card) host.insertAdjacentHTML('afterbegin', card);
+    const chart = painTrendMarkup(p);
+    if (host && chart) (document.getElementById('pvCard') || host).insertAdjacentHTML(document.getElementById('pvCard') ? 'afterend' : 'afterbegin', chart);
   }
   const card = document.getElementById('pvCard');
   card?.querySelectorAll('[data-pv-apply]').forEach(b => b.onclick = () => applySurveySuggestions(p, [b.dataset.pvApply]));

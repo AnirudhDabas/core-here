@@ -261,7 +261,32 @@ body:has(#illustrativeBanner:not([hidden])) {--model-strip:27px}
 .evidence-clock label {font-weight:650}
 .evidence-clock input {width:100%;margin:12px 0 4px;accent-color:#386b55}
 .evidence-clock > div,.reading .risk-window {font-size:12px}
-.review-priorities {margin:0 0 14px;background:#f1f4eb}
+.review-form { container-type:inline-size; }
+.review-priorities {
+  margin:12px clamp(8px, 2.5cqi, 22px) 16px;
+  padding:clamp(12px, 2.5cqi, 20px);
+  background:#f1f4eb;
+}
+.review-priorities h3 { margin:0 0 8px; font-size:21px; }
+.review-priorities .input-row {
+  grid-template-columns:minmax(0, 2fr) minmax(0, 3fr);
+  align-items:start;
+  gap:10px 16px;
+  padding:12px 0;
+  border-top:1px solid var(--line);
+}
+.review-priorities :is(.input-control,.input-evidence) { min-width:0; overflow-wrap:anywhere; }
+.review-priorities .evidence { box-sizing:border-box; max-width:100%; white-space:normal; }
+.review-priorities .inline-field { flex-wrap:wrap; }
+.review-priorities .priority-reason { margin:4px 0 0; line-height:1.4; }
+.review-priorities .priority-actions { border-top:1px solid var(--line); padding-top:12px; margin-top:0; }
+@container (max-width: 530px) {
+  .review-priorities .input-row { grid-template-columns:minmax(0,1fr); gap:8px; }
+}
+@container (max-width: 350px) {
+  .review-priorities .priority-actions { flex-direction:column; align-items:stretch; }
+  .review-priorities .priority-actions button { white-space:normal; }
+}
 .review-priorities .input-row {background:transparent}
 .priority-reason {display:block;color:#526c51;margin:4px 0;font-size:12px}
 @media(max-width:700px){.revision-comparison,.evidence-clock,.review-priorities {padding:13px}.revision-comparison th,.revision-comparison td {font-size:12px;padding:6px 3px}}
@@ -387,6 +412,7 @@ body:has(#illustrativeBanner:not([hidden])) {--model-strip:27px}
 @media (max-width:700px){.factor-list li {grid-template-columns:1fr 40px 50px}.factor-bar {display:none}.factor-sheet,.practice-sheet {padding:15px 17px}}
 .practice-sheet textarea {min-height:0;height:76px}
 .factor-rows .driver {padding:7px 0;border-top:1px solid #e6ebe3}
+<<<<<<< HEAD
 .verdict-log {margin-top:22px}.verdict-log ol {list-style:none;margin:6px 0 0;padding:0}
 .verdict-log li {display:flex;gap:10px;align-items:baseline;padding:8px 0;border-top:1px solid var(--line);font-size:14px}
 .verdict-log li p {margin:2px 0}.verdict-log li small {color:var(--muted);font-size:12px}
@@ -395,3 +421,14 @@ body:has(#illustrativeBanner:not([hidden])) {--model-strip:27px}
 .similar-verdicts article {padding:9px 0;border-bottom:1px solid #e6ebe3;font-size:14px}.similar-verdicts article p {margin:2px 0}
 .similar-verdicts article small {color:var(--muted);font-size:12px}
 .practice-links {display:flex;gap:22px;flex-wrap:wrap;margin-top:14px;padding-top:10px;border-top:1px solid #dfe0d3}
+=======
+#rosterCopilot {margin-top:12px;border:1px solid #527467;color:#eff5e9;flex-shrink:0}
+#rosterCopilot:hover,#rosterCopilot:focus-visible {background:#31574b}
+#copilotPatients {width:min(410px,calc(100% - 32px));max-height:80dvh;overflow:auto}
+#copilotPatientList {display:grid;margin-top:12px}
+#copilotPatientList button {display:flex;align-items:center;justify-content:space-between;gap:12px;border:0;border-top:1px solid var(--line);padding:12px 8px;background:transparent;color:var(--ink);text-align:left}
+#copilotPatientList button:hover,#copilotPatientList button:focus-visible {background:#eaf0e6}
+#copilotPatientList small {color:var(--muted)}
+@media(max-width:750px){#rosterCopilot {width:42px;height:42px;margin:0;padding:0;justify-content:center}#rosterCopilot .label{display:none}}
+@media(max-width:400px){.sidebar{gap:5px;padding-inline:9px}}
+>>>>>>> b5a3136c3b914b23a050336c77e40e95562cec31

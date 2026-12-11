@@ -22,6 +22,7 @@ from backend import ccs_retrieval
 from backend.translate import router as translation_router
 from backend.watch import router as watch_router
 from backend.patient_view import router as patient_view_router
+from backend import pain_checks
 from backend.mapping import facts_to_input
 from backend.assessment import router as assessment_router
 from backend.voice import _origin as voice_origin, router as voice_router
@@ -35,6 +36,15 @@ app = FastAPI(title="Dil API", version="0.1.0")
 app.include_router(translation_router)
 app.include_router(patient_view_router)
 app.include_router(watch_router)
+app.include_router(pain_checks.router)
+
+
+@app.on_event("startup")
+async def _start_pain_check_scheduler():
+    """Sends due text check-ins every 15 s. Off when PAIN_SMS_SENDER=off."""
+    import asyncio, os
+    if os.environ.get("PAIN_SMS_SENDER", "").lower() != "off":
+        asyncio.get_running_loop().create_task(pain_checks.scheduler())
 # The frontend is a static file (file:// or any local port), so allow any origin. No cookies are used.
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
 

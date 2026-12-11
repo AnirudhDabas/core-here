@@ -33,12 +33,20 @@ const COMORBIDITIES = ['AIDS/HIV', 'Cerebrovascular disease', 'Chronic kidney di
    mode 'relative': cut-offs are multiples of the group average (the MI rate in the model's
    training data), so they follow the model file. mode 'absolute': cut-offs are probabilities in %. */
 const settingsKey = 'better-settings-v1';
-const defaultSettings = () => ({mode: 'relative', low: null, high: null, setBy: '', setAt: null});
+const defaultSettings = () => ({mode:'relative', low:null, high:null, setBy:'', setAt:null});
+const demoCategorySettings = Object.freeze({mode:'absolute', low:5, high:20, setBy:'Illustrative demo', setAt:null});
 let settings = defaultSettings();
-try {
-  const s = JSON.parse(localStorage.getItem(settingsKey));
-  if (s && (s.mode === 'relative' || s.mode === 'absolute')) settings = {...defaultSettings(), ...s};
-} catch {}
+function loadCategorySettings(useDemoModel) {
+  if (useDemoModel) {
+    settings = demoCategorySettings;
+    return;
+  }
+  settings = defaultSettings();
+  try {
+    const saved = JSON.parse(localStorage.getItem(settingsKey));
+    if (saved && ['relative', 'absolute'].includes(saved.mode)) settings = {...settings, ...saved};
+  } catch { /* Use defaults when browser storage is unavailable. */ }
+}
 function saveSettings() { try { localStorage.setItem(settingsKey, JSON.stringify(settings)); } catch {} }
 
 /* Cut-offs as probabilities (0-1), or null when not set or not usable. */

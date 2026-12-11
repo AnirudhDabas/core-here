@@ -8,6 +8,8 @@
 <link rel="icon" type="image/svg+xml" href="dil-heart.svg">
 <link rel="stylesheet" href="brand.css">
 <script src="vendor/qrcode.js" defer></script>
+<link rel="stylesheet" href="pain-chart.css">
+<script src="pain-chart.js"></script>
 <style>
   /* Patient page. Warm palette shared with the care views. One task first (how are you feeling), then the visit,
      then learning. No risk estimate is ever shown here. */
@@ -206,6 +208,9 @@ const riskIcon = k => `<svg viewBox="0 0 40 40" aria-hidden="true"><rect width="
 
 /* ---------- words (translated automatically for other languages) ---------- */
 const S_ = {
+  checkTitle: 'Your pain check-ins', checkLead: 'What you’ve sent your care team by text. Only you and your care team see this.',
+  checkNone: 'No check-ins yet. If your nurse turns on text check-ins, you’ll get a text asking about your chest pain.',
+  checkNext: 'Next check-in text around', checkNotes: 'Your notes', checkChart: 'Your chest pain, 1 to 5',
   more: 'More', phoneTitle: 'Open on your phone', phoneSub: 'Scan this with your phone camera to see this page on your own phone.',
   showQs: 'Show my questions', hi: 'Hello', youreIn: 'You are in', arrived: 'You arrived', ago: 'ago', justNow: 'just now',
   bellTitle: 'Feeling worse? Don’t wait for this page.', bell: 'Press your call bell or tell a nurse right away if your chest pain gets worse, or you feel faint or very short of breath.',
@@ -278,6 +283,18 @@ async function api(path, body) {
   const r = await fetch(`/patient-view/${encodeURIComponent(token)}${path}`, body ? {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)} : {});
   if (!r.ok) { const e = new Error((await r.json().catch(() => ({}))).detail || 'Request failed'); e.status = r.status; throw e; }
   return r.json();
+}
+let checks = null;
+async function loadChecks() {
+  try { const r = await fetch(`/pain-checks/patient/${encodeURIComponent(token)}`); checks = r.ok ? await r.json() : null; } catch { checks = null; }
+}
+function checksBlock() {
+  if (!checks || typeof painPoints !== 'function') return '';
+  const h = checks.history || [], pts = painPoints(h);
+  const next = checks.active && checks.next_at ? `<p class="lead" style="margin-top:6px">${esc(t('checkNext'))} ${esc(new Date(checks.next_at).toLocaleTimeString([], {hour: 'numeric', minute: '2-digit'}))}</p>` : '';
+  if (!h.length && !checks.active) return '';
+  return `<section class="block" aria-labelledby="checkH"><h2 id="checkH">${esc(t('checkTitle'))}</h2><p class="lead">${esc(t('checkLead'))}</p>${next}
+    <div class="card" style="padding:14px 16px">${pts.length ? painChartMarkup(pts, {title: t('checkChart'), width: 380}) : ''}${painNotesMarkup(h, {title: t('checkNotes'), limit: 6, empty: pts.length ? '' : t('checkNone')})}</div></section>`;
 }
 async function loadBrief() {
   try { brief = await api(''); if (!sentAt && sameDay(brief.last_submission_at)) sentAt = brief.last_submission_at; return true; }
@@ -403,6 +420,7 @@ function render() {
       ${lang !== 'en' && Object.keys(tr).length ? `<p class="translated">${esc(t('translated'))}</p>` : ''}</div>${ILL.hero}</div>
     <div class="bell" role="note">${ILL.bell}<div><b>${esc(t('bellTitle'))}</b>${esc(t('bell'))}</div></div>
     <div id="surveyHost"></div>
+    <div id="checksHost">${checksBlock()}</div>
     ${testsBlock()}${nextBlock()}${heartBlock()}${questionsBlock()}
     <p><a href="watch.html" target="_blank" rel="noopener noreferrer">${esc(t('watchReadings'))} ↗</a></p>`;
   paintSurvey();
@@ -484,7 +502,13 @@ $('#lang').onchange = async e => {
 };
 if (!token) $('#app').innerHTML = `<p class="loading">${esc(S_.expired)}</p>`;
 else if (await loadBrief()) {
-  await translateAll(); render();
+  await Promise.all([translateAll(), loadChecks()]); render();
+  setInterval(async () => {          // check-ins arrive by text; redraw just that section
+    if (document.hidden) return;
+    const before = JSON.stringify(checks);
+    await loadChecks();
+    if (JSON.stringify(checks) !== before && $('#checksHost')) $('#checksHost').innerHTML = checksBlock();
+  }, 15000);
   // Results and timings change during the visit; pick up what the care team shares, without interrupting the survey.
   setInterval(async () => {
     if (document.hidden || document.activeElement?.matches?.('textarea,input') || (!sentAt && (step > 0 || answers.feeling))) return;
