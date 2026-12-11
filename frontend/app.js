@@ -31,6 +31,14 @@ for (const seed of CASES) {
     patients.push(newPatient({...seed, arrivedAt: demoArrival(seed.arrivedMinutesAgo)}));
   }
 }
+// Reopen a finished demo shift without clearing notes, edited charts or discharge decisions.
+const returningDemoPatients = patients.filter(p => CASES.some(seed => seed.id === p.id) && p.careStatus?.id !== 'discharged');
+if (developmentMock && returningDemoPatients.length && returningDemoPatients.every(p => elapsedHours(p) >= WINDOW_HOURS)) {
+  for (const patient of returningDemoPatients) {
+    const seed = CASES.find(c => c.id === patient.id);
+    patient.arrivedAt = demoArrival(seed.arrivedMinutesAgo);
+  }
+}
 for (const patient of patients) {
   const start = Date.parse(patient.arrivedAt);
   const expired = elapsedHours(patient) >= WINDOW_HOURS;
@@ -125,7 +133,7 @@ function renderRows(){
  const shahIndex=rows.findIndex(p=>p.id==='shah-demo');
  if(shahIndex>0)rows.unshift(...rows.splice(shahIndex,1));
  $('#resultCount').textContent=`Showing ${rows.length} of ${active.length} · ${ROSTER_SORTS.find(([id])=>id===rosterSort)[1].toLowerCase()}`;
- $('#directoryRows').innerHTML=rows.length?`<div class="table-wrap" role="region" aria-label="Patient table" tabindex="0"><table class="roster"><thead><tr><th>Patient</th><th>Status</th><th>Risk level</th><th>Since arrival <span class="th-sub">0 → 6 h</span></th><th>Repeat troponin</th><th>Next step</th></tr></thead><tbody>${rows.map(p=>{const h=hours.get(p.id),f=rosterFlag(p,h);return `<tr class="${f?.kind==='new'?'has-new':''}" data-row="${escapeHtml(p.id)}"><td><button class="patient-name person" data-patient="${escapeHtml(p.id)}"><span class="mini-avatar">${escapeHtml(p.initials)}</span><span><strong>${escapeHtml(p.name)}</strong> <small class="inline-meta">${escapeHtml([ageSex(p)==='chart not pulled'?'':ageSex(p),p.bed].filter(Boolean).join(' · '))}</small><small class="concern">${escapeHtml(p.reason)}</small>${flagMarkup(f)}</span></button>${insightMarkup(p)}${typeof patientSaysMarkup==='function'?patientSaysMarkup(p):''}</td><td>${careStatusMarkup(p,h)}</td>${rosterRiskCells(p,h)}<td>${laneCell(p,h)}</td><td>${repeatCell(p,h)}</td><td>${actionMarkup(p,h)}</td></tr>`;}).join('')}</tbody></table></div>`:!active.length?'<div class="empty"><h3>No active patients</h3></div>':`<div class="empty"><h3>No matching patients</h3><p>Try another name or bed, or clear the filter.</p><button class="button" id="clearSearch">Clear search and filters</button></div>`;
+ $('#directoryRows').innerHTML=rows.length?`<div class="table-wrap" role="region" aria-label="Patient table" tabindex="0"><table class="roster"><thead><tr><th>Patient</th><th>Status</th><th>MI risk</th><th>Since arrival <span class="th-sub">0 → 6 h</span></th><th>Repeat troponin</th><th>Next step</th></tr></thead><tbody>${rows.map(p=>{const h=hours.get(p.id),f=rosterFlag(p,h);return `<tr class="${f?.kind==='new'?'has-new':''}" data-row="${escapeHtml(p.id)}"><td><button class="patient-name person" data-patient="${escapeHtml(p.id)}"><span class="mini-avatar">${escapeHtml(p.initials)}</span><span><strong>${escapeHtml(p.name)}</strong> <small class="inline-meta">${escapeHtml([ageSex(p)==='chart not pulled'?'':ageSex(p),p.bed].filter(Boolean).join(' · '))}</small><small class="concern">${escapeHtml(p.reason)}</small>${flagMarkup(f)}</span></button>${insightMarkup(p)}${typeof patientSaysMarkup==='function'?patientSaysMarkup(p):''}</td><td>${careStatusMarkup(p,h)}</td>${rosterRiskCells(p,h)}<td>${laneCell(p,h)}</td><td>${repeatCell(p,h)}</td><td>${actionMarkup(p,h)}</td></tr>`;}).join('')}</tbody></table></div>`:!active.length?'<div class="empty"><h3>No active patients</h3></div>':`<div class="empty"><h3>No matching patients</h3><p>Try another name or bed, or clear the filter.</p><button class="button" id="clearSearch">Clear search and filters</button></div>`;
  $('#directoryRows').querySelectorAll('[data-patient]').forEach(b=>b.onclick=e=>{e.stopPropagation();openPatient(b.dataset.patient);});
  $('#directoryRows').querySelectorAll('[data-open]').forEach(b=>b.onclick=e=>{e.stopPropagation();openPatient(b.dataset.open);setTab(b.dataset.tab);});
  $('#directoryRows').querySelectorAll('[data-row]').forEach(r=>r.onclick=()=>openPatient(r.dataset.row));

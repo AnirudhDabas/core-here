@@ -394,6 +394,14 @@ input[type=range]{accent-color:var(--brand)}
 .pv-sugg-btns .button,.pv-sugg>.button{margin:0}
 .pv-sugg>.button{margin-top:8px}
 @media(max-width:640px){.pv-body{grid-template-columns:1fr}.pv-qr svg{margin:auto}.pv-answers{grid-template-columns:1fr}}
+table.roster .roster-risk-percent {
+  display: block;
+  margin-bottom: 4px;
+  font-size: 1.4rem;
+  line-height: 1.15;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
 table.roster .risk-reason { display: block; margin-top: 4px; min-width: 8rem; white-space: normal; line-height: 1.4; }
 
 /* Size the roster to its panel, including when the sidebar is expanded. */
