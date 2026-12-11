@@ -2,11 +2,18 @@
 
 ## The evening shift · five minutes
 
-On Windows, run `./start-preview.ps1 -Approved -Port 8135` from the repository with its Python environment installed. Open **Guided demo** on the roster, then select **Start timer** when the first presenter begins. [Presentation](http://127.0.0.1:8135/demo.html)
+Run `./start-preview.ps1 -Approved -Port 8135` on Windows, then choose **Guided demo** on the roster. A character and a callout point to each feature in the working app. Use the arrow keys or the on-screen arrows. The minus button hides the guide while you explore. **Esc** ends the tour. [Live workspace tour](http://127.0.0.1:8135/?tour=1)
 
-Each scene has a 25-second speaking slot. Use the right and left arrows to move, or select a rubric heading to jump to its section. The clock follows elapsed time independently of navigation. Press **N** for the current script, or keep the printable run sheet open in a separate presenter window. [Presenter run sheet](http://127.0.0.1:8135/demo.html?script)
+| Time | Presenter | Workspace |
+| --- | --- | --- |
+| 0:00–1:15 | Mahek | Roster, Shah, six-hour timeline, ECG source, prior chart |
+| 1:15–2:30 | Ammielle | Confirm chart, live probability, driver comparisons, held-out grading plot |
+| 2:30–3:45 | Ananya, then Anirudh | Copilot, guideline retrieval, notes, reviewable correction, assessment refresh |
+| 3:45–5:00 | Anirudh, then Maggie | Nursing observations, SBAR handoff, shared brief, optional Watch readings, patient survey |
 
-Shah’s estimate is scored live. The calibration plot comes from the official held-out evaluation. The correction scene replays an evaluated synthetic encounter with a simulated confirmation. The optional **Search the reviewed corpus** action calls the live retrieval service.
+For a fresh Shah chart, explicitly choose **Confirm chart & score** in the highlighted chart footer. For a live correction, **Use sample request** fills an empty copilot composer. Send it and inspect the proposal before **Apply update**. After an applied correction the guide opens the actual assessment. Without an applied change it opens the labelled recorded evaluation. Clicking **Next** never confirms the chart or applies a proposal.
+
+The illustrated slide presentation and its printable script remain available separately. [Story presentation](http://127.0.0.1:8135/demo.html) · [Story run sheet](http://127.0.0.1:8135/demo.html?script)
 
 ## Short technical walkthrough
 

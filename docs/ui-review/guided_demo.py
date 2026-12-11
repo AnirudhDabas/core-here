@@ -17,8 +17,7 @@ with sync_playwright() as pw:
         page = browser.new_page(viewport={"width": width, "height": height}, reduced_motion="reduce")
         errors = []
         page.on("pageerror", lambda err: errors.append(str(err)))
-        page.goto(base)
-        page.get_by_role("link", name="Guided demo").first.click()
+        page.goto(base + "/demo.html")
         page.get_by_role("heading", name="It’s 5:30 p.m.").wait_for()
         page.locator("#timer").click()
         page.locator("#timer").click()
