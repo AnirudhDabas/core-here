@@ -19,15 +19,33 @@
   :focus-visible{outline:3px solid var(--focus);outline-offset:2px;border-radius:6px}
   @media (prefers-reduced-motion: reduce){*{transition:none!important;animation:none!important}}
 
-  /* top bar */
-  .top{position:sticky;top:0;z-index:20;background:var(--surface);border-bottom:1px solid var(--line);display:flex;align-items:center;gap:16px;padding:10px 20px}
-  .logo{display:flex;align-items:center;gap:8px;font-weight:700;color:var(--brand-ink);letter-spacing:.2px}
-  .logo svg{width:22px;height:22px}
-  .demo{font-size:12px;font-weight:600;color:var(--mid);background:var(--mid-tint);border:1px solid #FEDF89;border-radius:999px;padding:2px 10px}
-  .seg{margin-left:auto;display:flex;background:var(--bg);border:1px solid var(--line);border-radius:999px;padding:3px}
-  .seg button{border:0;background:transparent;padding:6px 16px;border-radius:999px;cursor:pointer;font-weight:600;color:var(--ink-2);min-height:36px}
+  /* sidebar */
+  .side{position:fixed;left:0;top:0;bottom:0;width:236px;overflow-y:auto;background:var(--surface);border-right:1px solid var(--line);display:flex;flex-direction:column;padding:14px 12px 10px}
+  .logo{display:flex;align-items:center;gap:8px;font-weight:700;color:var(--brand-ink);letter-spacing:.2px;padding:2px 6px 10px;border-bottom:1px solid var(--line-2)}
+  .logo svg{width:22px;height:22px;flex:none}
+  .demo{font-size:11px;font-weight:600;color:var(--mid);background:var(--mid-tint);border:1px solid #FEDF89;border-radius:999px;padding:2px 10px;margin:10px 6px 0;width:fit-content}
+  .nav{display:flex;flex-direction:column;gap:2px;margin-top:8px}
+  .nav-sec{font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.6px;color:var(--muted);padding:12px 10px 4px}
+  .nav button{display:flex;align-items:center;gap:10px;width:100%;border:0;background:none;border-radius:8px;padding:9px 10px;font-weight:600;font-size:14px;color:var(--ink-2);cursor:pointer;min-height:40px;text-align:left}
+  .nav button:hover{background:var(--bg);color:var(--ink)}
+  .nav button[aria-current="page"]{background:var(--brand-tint);color:var(--brand-ink)}
+  .nav .count{margin-left:auto}
+  .side-foot{margin-top:auto;display:flex;align-items:center;gap:10px;padding:12px 6px 4px;border-top:1px solid var(--line-2)}
+  .avatar{width:34px;height:34px;border-radius:50%;background:var(--brand);color:#fff;display:grid;place-items:center;font-weight:700;font-size:13px;flex:none}
+  .side-foot b{display:block;font-size:14px;line-height:1.25}
+  .side-foot .who-txt span{display:block;font-size:12px;color:var(--muted);line-height:1.25}
+  .content{margin-left:236px;min-width:0}
+  .seg{margin-left:auto;display:flex;background:var(--bg);border:1px solid var(--line);border-radius:999px;padding:3px;flex-wrap:wrap}
+  .seg button{border:0;background:transparent;padding:6px 16px;border-radius:999px;cursor:pointer;font-weight:600;color:var(--ink-2);min-height:36px;display:inline-flex;align-items:center;gap:6px}
   .seg button[aria-pressed="true"]{background:var(--brand);color:#fff}
-  .who{font-size:13px;color:var(--muted)}
+  @media (max-width:900px){
+    .side{width:60px;padding:12px 8px 10px}
+    .content{margin-left:60px}
+    .side .lbl,.nav-sec,.demo,.side-foot .who-txt,.nav .count{display:none}
+    .logo{padding:2px 0 10px;justify-content:center}
+    .nav button{justify-content:center;padding:9px 0}
+    .side-foot{justify-content:center;padding:12px 0 4px}
+  }
 
   /* patient banner */
   .banner{background:var(--surface);border-bottom:1px solid var(--line);padding:12px 20px;display:flex;flex-wrap:wrap;gap:8px 28px;align-items:baseline}
@@ -35,10 +53,7 @@
   .kv{font-size:13px;color:var(--muted)} .kv b{color:var(--ink);font-weight:600}
   .allergy{font-size:13px;font-weight:600;color:var(--low)}
 
-  main{padding:16px 20px 40px;max-width:1440px;margin:0 auto}
-  .tabs{display:flex;gap:4px;border-bottom:1px solid var(--line);margin-bottom:16px}
-  .tabs button{border:0;background:none;padding:10px 14px;cursor:pointer;font-weight:600;color:var(--muted);border-bottom:3px solid transparent;min-height:44px}
-  .tabs button[aria-selected="true"]{color:var(--brand-ink);border-bottom-color:var(--brand)}
+  main{padding:16px 20px 40px;max-width:1440px;margin:0 auto;width:100%}
   .count{display:inline-block;min-width:20px;padding:0 6px;margin-left:6px;border-radius:999px;background:var(--high);color:#fff;font-size:12px;text-align:center}
 
   .grid{display:grid;grid-template-columns:minmax(300px,1fr) minmax(360px,1.35fr) minmax(300px,1fr);gap:16px;align-items:start}
@@ -165,7 +180,6 @@
   .hi{display:inline-grid;place-items:center;width:26px;height:26px;border-radius:7px;background:var(--brand-tint);color:var(--brand-ink)}
   .hi .i{width:16px;height:16px}
   .hi.red{background:var(--high-tint);color:var(--high)}
-  .tabs button{display:inline-flex;align-items:center;gap:8px}
   .kv .i{width:15px;height:15px;color:var(--muted);margin-right:4px}
   .allergy{display:inline-flex;align-items:center;gap:5px}
   .drv{grid-template-columns:30px 1fr 92px!important}
@@ -252,22 +266,29 @@
 <symbol id="i-sign" viewBox="0 0 24 24"><path d="M4 20h16M6 16l9-9 3 3-9 9H6z"/></symbol>
 </defs></svg>
 
-<header class="top">
+<aside class="side">
   <div class="logo" aria-label="HeartSight">
     <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 21s-7.5-4.6-9.5-9.4C1 8 3.4 4.5 7 4.5c2 0 3.3 1 5 3 1.7-2 3-3 5-3 3.6 0 6 3.5 4.5 7.1C19.5 16.4 12 21 12 21z" stroke="#0B6E79" stroke-width="2"/><path d="M3.5 12h4l1.5-3 3 6 2-4h6.5" stroke="#B42318" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
-    HeartSight
+    <span class="lbl">HeartSight</span>
   </div>
-  <span class="demo" title="All patient data on this screen is synthetic">Synthetic demo patient · illustrative values</span>
-  <div class="seg" role="group" aria-label="Choose view">
-    <button id="vPhys" aria-pressed="true"><span class="i" data-i="steth"></span>Physician</button>
-    <button id="vPat" aria-pressed="false"><span class="i" data-i="user"></span>Patient</button>
+  <span class="demo" title="All patient data on this screen is synthetic">Synthetic demo patient</span>
+  <nav class="nav" aria-label="Pages">
+    <div class="nav-sec">Physician</div>
+    <button data-page="p-overview" aria-current="page"><span class="i" data-i="grid"></span><span class="lbl">Overview</span></button>
+    <button data-page="p-scribe"><span class="i" data-i="mic"></span><span class="lbl">Visit notes · Scribe</span></button>
+    <button data-page="p-since"><span class="i" data-i="inbox"></span><span class="lbl">Since last visit</span><span class="count" aria-label="1 urgent">1</span></button>
+    <div class="nav-sec">Patient</div>
+    <button data-page="p-patient"><span class="i" data-i="user"></span><span class="lbl">Tablet · Bed 12</span></button>
+  </nav>
+  <div class="side-foot">
+    <span class="avatar" id="whoI" aria-hidden="true">AR</span>
+    <span class="who-txt"><b id="whoN">Dr. A. Rao</b><span id="whoR">Emergency</span></span>
   </div>
-  <span class="who" id="who">Dr. A. Rao · Emergency</span>
-</header>
+</aside>
+<div class="content">
 
-<!-- ======================= PHYSICIAN VIEW ======================= -->
-<div id="physician">
-  <section class="banner" aria-label="Patient">
+<!-- ======================= PHYSICIAN PAGES ======================= -->
+  <section class="banner" id="banner" aria-label="Patient">
     <h1>Shah, R. <span class="kv">· 64 y · M</span></h1>
     <span class="kv"><span class="i" data-i="file"></span>MRN <b>DEMO-0412</b></span>
     <span class="kv"><span class="i" data-i="bed"></span><b>ED · Bed 12</b></span>
@@ -276,14 +297,8 @@
   </section>
 
   <main>
-    <div class="tabs" role="tablist">
-      <button role="tab" aria-selected="true" data-tab="t-overview"><span class="i" data-i="grid"></span>Overview</button>
-      <button role="tab" aria-selected="false" data-tab="t-scribe"><span class="i" data-i="mic"></span>Visit notes · Scribe</button>
-      <button role="tab" aria-selected="false" data-tab="t-since"><span class="i" data-i="inbox"></span>Since last visit <span class="count" aria-label="1 urgent">1</span></button>
-    </div>
-
     <!-- Overview -->
-    <div id="t-overview" role="tabpanel">
+    <div id="p-overview" class="page">
       <div class="grid">
         <!-- column 1: risk -->
         <div>
@@ -395,7 +410,7 @@
     </div>
 
     <!-- Scribe -->
-    <div id="t-scribe" role="tabpanel" hidden>
+    <div id="p-scribe" class="page" hidden>
       <div class="grid" style="grid-template-columns:1.2fr 1fr">
         <section class="card">
           <h2><span class="hi"><span class="i" data-i="mic"></span></span>Live transcript <span class="r rec"><span class="dot" id="recDot"></span><span id="recState">Not recording</span></span></h2>
@@ -423,7 +438,7 @@
     </div>
 
     <!-- Since last visit -->
-    <div id="t-since" role="tabpanel" hidden>
+    <div id="p-since" class="page" hidden>
       <div class="grid" style="grid-template-columns:1fr 1.2fr">
         <section class="card">
           <h2><span class="hi"><span class="i" data-i="file"></span></span>Summary for physician <span class="r">from patient's own updates</span></h2>
@@ -441,12 +456,9 @@
         </section>
       </div>
     </div>
-  </main>
-</div>
-
-<!-- ======================= PATIENT VIEW ======================= -->
-<div id="patient" hidden>
-  <main class="patient">
+    <!-- Patient tablet -->
+    <div id="p-patient" class="page" hidden>
+    <div class="patient">
     <div class="p-head">
       <h1 id="pTitle">Your heart check</h1>
       <label class="kv" style="font-size:16px"><span class="i" data-i="globe"></span>Language
@@ -529,6 +541,9 @@
     </section>
 
     <p class="p-foot">This app helps you understand your care. It does not replace your doctors and nurses.</p>
+    </div>
+    </div>
+
   </main>
 </div>
 
@@ -586,17 +601,16 @@
 
   function toast(msg){ const t=$("#toast"); t.textContent=msg; t.style.display="block"; clearTimeout(toast.h); toast.h=setTimeout(()=>t.style.display="none",3800); }
 
-  // ---- view + tabs ----
-  function setView(v){
-    $("#physician").hidden = v!=="phys"; $("#patient").hidden = v!=="pat";
-    $("#vPhys").setAttribute("aria-pressed", v==="phys"); $("#vPat").setAttribute("aria-pressed", v==="pat");
-    $("#who").textContent = v==="phys" ? "Dr. A. Rao · Emergency" : "Patient tablet · Bed 12";
+  // ---- pages (sidebar nav) ----
+  const PHYS_PAGES = ["p-overview","p-scribe","p-since"];
+  function setPage(id){
+    $$(".page").forEach(p => p.hidden = p.id !== id);
+    $$("[data-page]").forEach(b => b.setAttribute("aria-current", b.dataset.page===id ? "page" : "false"));
+    $("#banner").hidden = !PHYS_PAGES.includes(id);
+    const who = id==="p-patient" ? ["PT","Patient tablet","Bed 12"] : ["AR","Dr. A. Rao","Emergency"];
+    $("#whoI").textContent = who[0]; $("#whoN").textContent = who[1]; $("#whoR").textContent = who[2];
   }
-  $("#vPhys").onclick = () => setView("phys"); $("#vPat").onclick = () => setView("pat");
-  $$(".tabs button").forEach(b => b.onclick = () => {
-    $$(".tabs button").forEach(x => x.setAttribute("aria-selected", x===b));
-    $$("[role=tabpanel]").forEach(p => p.hidden = p.id !== b.dataset.tab);
-  });
+  $$("[data-page]").forEach(b => b.onclick = () => setPage(b.dataset.page));
 
   // ---- what-if ----
   $("#wi").oninput = e => { state.whatIf = +e.target.value; $("#wiVal").textContent = e.target.value + " ng/L"; render(); };
