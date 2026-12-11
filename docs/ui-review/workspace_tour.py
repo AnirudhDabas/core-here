@@ -120,6 +120,15 @@ with sync_playwright() as pw:
                 assert "1.17%" in p.locator(".timing-study").inner_text()
             if i==12:
                 assert 'NEWS2' in p.frames[-1].locator('.news2-now').inner_text()
+                history = p.frames[-1].locator('#checkinHistory')
+                status = p.request.get(base + '/pain-checks/shah-demo').json() or {}
+                visit = p.request.get(base + '/patient-view/by-patient/shah-demo')
+                if not (status.get('messages') or status.get('ratings') or (visit.ok and visit.json()['submissions'])):
+                    history.get_by_text('Pain 2/10 → 5/10').wait_for()
+                    guide.get_by_text('Rehearsal example.', exact=False).wait_for()
+                    assert 'synthetic survey responses' in history.inner_text()
+                    assert 'Recorded locally · no text sent' in history.inner_text()
+                    assert 'Pain spreading' in history.locator('li').first.inner_text()
             if i==13:
                 assert 'SBAR' in p.frames[-1].locator('.handoff-summary').inner_text()
             if i==14:

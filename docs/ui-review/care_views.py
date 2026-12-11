@@ -187,6 +187,28 @@ with sync_playwright() as pw:
     fixture.get_by_text('Encounter unavailable',exact=True).wait_for()
     assert '12%' not in fixture.locator('main').inner_text()
     approved.close()
+    if os.getenv("CARE_LOG_CHECKINS") == "1":
+        # Exercise the real survey and SMS APIs on a disposable local log-sender instance.
+        assert urlsplit(url).hostname in {"127.0.0.1", "localhost"}
+        endpoint = url + "/pain-checks/shah-demo/survey"
+        setup = nurse.request.post(endpoint, data={"on": False, "phone": "4165550123"}).json()
+        assert setup["sender"] == "log"
+        assert nurse.request.post(endpoint, data={"on": True}).json()["messages"][-1]["outcome"] == "recorded"
+        assert nurse.request.post(endpoint, data={"on": False}).ok
+        for answers in [
+            {"feeling": "same", "symptoms": ["none"], "pain_score": 0},
+            {"feeling": "worse", "symptoms": ["spreading_pain", "sweating"], "pain_score": 4, "health_today": 52},
+        ]:
+            assert patient.request.post(brief_url + "/survey", data=answers).ok
+        nurse.reload()
+        history = nurse.locator("#checkinHistory")
+        history.get_by_text("Pain 0/10 → 4/10").wait_for()
+        rows = history.locator("li")
+        assert "Pain spreading" in rows.nth(0).inner_text() and "Health 52/100" in rows.nth(0).inner_text()
+        assert "Health not rated" in rows.nth(1).inner_text()
+        assert "Recorded locally · no text sent" in rows.nth(2).inner_text()
+        assert not history.locator("#checkinExample").count()
+        history.screenshot(path=out/"nurse-checkins-live.png")
     assert not errors,errors
     print("Desktop, mobile, handoff, revision change and case isolation passed.")
     browser.close()

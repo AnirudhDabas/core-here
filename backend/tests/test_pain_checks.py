@@ -37,6 +37,16 @@ def test_scheduler_sends_when_due_and_stop_halts():
     assert pc.tick(m["next_at"] + 10**7) == 0
 
 
+def test_log_sender_preserves_unicode_on_legacy_console(monkeypatch):
+    import io
+
+    stream = io.TextIOWrapper(io.BytesIO(), encoding="cp1252", errors="strict")
+    monkeypatch.setattr(pc.sys, "stdout", stream)
+    body = "Dil-agent · Hi शाह"
+    assert pc.send_text("+14165550123", body)[0]
+    assert pc._outbox[-1]["body"] == body
+
+
 def test_rating_link_and_flags(monkeypatch):
     client.post("/pain-checks/shah-demo", json={"phone": "4165550123", "first_name": "Rohan"})
     code = pc._outbox[-1]["body"].split("c=")[1].split()[0]
@@ -90,6 +100,22 @@ def test_failed_send_is_reported(monkeypatch):
     monkeypatch.setattr(pc, "send_text", lambda phone, body: (False, "Messages refused the text"))
     s = client.post("/pain-checks/shah-demo", json={"phone": "4165550123"}).json()
     assert s["last_send_error"] == "Messages refused the text" and s["last_sent_at"] is None
+    assert s["messages"][-1]["outcome"] == "failed"
+
+
+def test_message_history_is_scoped_redacted_and_keeps_sender_outcome(monkeypatch):
+    first = client.post("/pain-checks/shah-demo", json={"phone": "4165550123"}).json()
+    event, = first["messages"]
+    assert event["kind"] == "pain" and event["outcome"] == "recorded"
+    assert "[private visit link]" in event["body"] and "http" not in event["body"]
+    assert "4165550123" not in str(event)
+    monkeypatch.setattr(pc, "sender_kind", lambda: "messages")
+    monkeypatch.setattr(pc, "send_text", lambda phone, body: (True, "submitted"))
+    second = client.post("/pain-checks/other-demo", json={"phone": "4165550199"}).json()
+    assert [m["outcome"] for m in second["messages"]] == ["submitted"]
+    assert client.get("/pain-checks/shah-demo").json()["messages"] == [event]
+    assert client.get("/pain-checks/unknown").json() is None
+    assert all("messages" not in s for s in client.get("/pain-checks").json())
 
 
 
@@ -99,6 +125,7 @@ def test_survey_reminders_text_the_patient_view_and_skip_when_answered():
     pv._links.clear()
     r = client.post("/pain-checks/shah-demo/survey", json={"on": True, "phone": "4165550123", "first_name": "Rohan"}).json()
     assert r["survey_error"] == "No patient view is open for this patient yet." and not pc._outbox
+    assert r["messages"] == []
     token = client.post("/patient-view/share", json=BRIEF).json()["token"]
     r = client.post("/pain-checks/shah-demo/survey", json={"on": True, "every_min": 60}).json()
     assert r["survey_on"] and r["phone"] == "•••-•••-0123" and r["survey_last_sent_at"]
@@ -107,6 +134,8 @@ def test_survey_reminders_text_the_patient_view_and_skip_when_answered():
     client.post(f"/patient-view/{token}/survey", json={"feeling": "same", "symptoms": ["none"]})
     sent = len(pc._outbox)
     assert pc.tick(m["survey_next_at"] + 1) == 1 and len(pc._outbox) == sent          # answered within the hour: skipped
+    message, = client.get("/pain-checks/shah-demo").json()["messages"]
+    assert message["kind"] == "survey" and message["outcome"] == "recorded" and token not in message["body"]
     assert pc.tick(m["survey_next_at"] + 61 * 60000) == 1 and len(pc._outbox) == sent + 1
     client.post("/pain-checks/shah-demo/survey", json={"on": False})
     assert pc.tick(m["survey_next_at"] + 10**8) == 0

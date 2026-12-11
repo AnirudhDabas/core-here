@@ -83,7 +83,10 @@ def send_text(phone: str, body: str) -> tuple[bool, str]:
     del _outbox[:-200]
     if entry["via"] == "log":
         entry["ok"] = True
-        print(f"[pain check-in → {mask(phone)}] {body}", flush=True)   # so the link can be opened by hand
+        # Preserve the original text in the outbox even on Windows consoles with a legacy code page.
+        encoding = getattr(sys.stdout, "encoding", None) or "utf-8"
+        log_line = f"[pain check-in -> ***-***-{phone[-4:]}] {body}"
+        print(log_line.encode(encoding, errors="backslashreplace").decode(encoding), flush=True)
         return True, "recorded (no phone sender on this computer)"
     try:
         service = "imessage" if os.environ.get("PAIN_SMS_SERVICE", "").lower() == "imessage" else "sms"
@@ -146,6 +149,13 @@ class Rating(BaseModel):
     signs: list[str] = []
 
 
+class TextAttempt(BaseModel):
+    at: float
+    kind: Literal["pain", "survey"]
+    body: str
+    outcome: Literal["recorded", "submitted", "failed"]
+
+
 class Status(BaseModel):
     patient_id: str
     active: bool
@@ -165,6 +175,10 @@ class Status(BaseModel):
     call_suggested: bool = False
     calls: list[float] = []
     call_error: str = ""
+
+
+class MonitorStatus(Status):
+    messages: list[TextAttempt] = Field(default_factory=list)
 
 
 def _hm(ms: float) -> str:
@@ -213,10 +227,10 @@ def call_suggested(m: dict, now_ms: Optional[float] = None) -> bool:
     return bool(pain and (m["active"] or len(pain) > 1)) or len(surveys) >= 2
 
 
-def status(m: dict) -> Status:
-    return Status(patient_id=m["patient_id"], active=m["active"], phone=mask(m["phone"]), interval_min=m["interval_min"],
+def status(m: dict) -> MonitorStatus:
+    return MonitorStatus(patient_id=m["patient_id"], active=m["active"], phone=mask(m["phone"]), interval_min=m["interval_min"],
                   next_at=m["next_at"] if m["active"] else None, last_sent_at=m["last_sent_at"], last_send_error=m["last_send_error"],
-                  ratings=[Rating(**r) for r in m["ratings"]], flags=flags_for(m), sender=sender_kind(),
+                  ratings=[Rating(**r) for r in m["ratings"]], flags=flags_for(m), sender=sender_kind(), messages=list(m["messages"]),
                   survey_on=m["survey_on"], survey_every_min=m["survey_every_min"], survey_next_at=m["survey_next_at"] if m["survey_on"] else None,
                   survey_last_sent_at=m["survey_last_sent_at"], survey_error=m["survey_error"],
                   call_suggested=call_suggested(m), calls=m["calls"], call_error=m["call_error"])
@@ -240,6 +254,15 @@ def _survey_link(patient_id: str) -> Optional[tuple[str, float]]:
     return None
 
 
+def send_monitor_text(m: dict, kind: str, body: str, url: str, at: float) -> tuple[bool, str]:
+    sender = sender_kind()
+    ok, detail = send_text(m["phone"], body)
+    outcome = ("recorded" if sender == "log" else "submitted") if ok else "failed"
+    m["messages"].append(TextAttempt(at=at, kind=kind, body=body.replace(url, "[private visit link]"), outcome=outcome))
+    del m["messages"][:-100]
+    return ok, detail
+
+
 def send_survey_reminder(m: dict, force: bool = False, now_ms: Optional[float] = None) -> None:
     now = now_ms or time.time() * 1000
     m["survey_next_at"] = now + m["survey_every_min"] * 60000
@@ -252,9 +275,10 @@ def send_survey_reminder(m: dict, force: bool = False, now_ms: Optional[float] =
         m["survey_error"] = ""          # answered recently, so this reminder is skipped
         return
     hi = f"Hi {m['first_name']}" if m["first_name"] else "Hi"
+    url = f"{base_url()}/patient.html?t={token}"
     body = (f"Dil-agent · {hi}, your care team would like to know how you're feeling. It takes about a minute: "
-            f"{base_url()}/patient.html?t={token}\nIf you feel worse, press your call bell now.")
-    ok, detail = send_text(m["phone"], body)
+            f"{url}\nIf you feel worse, press your call bell now.")
+    ok, detail = send_monitor_text(m, "survey", body, url, now)
     m["survey_last_sent_at"] = now if ok else m["survey_last_sent_at"]
     if ok:
         m["survey_sent"] = [*m["survey_sent"], now][-50:]
@@ -265,10 +289,11 @@ def send_check(m: dict) -> None:
     code = secrets.token_urlsafe(6)
     _codes[code] = {"patient_id": m["patient_id"], "expires": time.time() + CODE_TTL_SECONDS}
     hi = f"Hi {m['first_name']}, h" if m["first_name"] else "H"
-    body = (f"Dil-agent · {hi}ow is your chest pain right now? Text back a number 1-5 (1 = none or mild, 5 = worst), or tap: {rating_url(code)}\n"
+    url = rating_url(code)
+    body = (f"Dil-agent · {hi}ow is your chest pain right now? Text back a number 1-5 (1 = none or mild, 5 = worst), or tap: {url}\n"
             "If it's severe or getting worse, press your call bell now.")
-    ok, detail = send_text(m["phone"], body)
     now = time.time() * 1000
+    ok, detail = send_monitor_text(m, "pain", body, url, now)
     m["last_sent_at"] = now if ok else m["last_sent_at"]
     m["last_send_error"] = "" if ok else detail
     m["next_at"] = now + m["interval_min"] * 60000
@@ -305,7 +330,7 @@ def _monitor(patient_id: str, phone: str, first_name: str, bed: str) -> dict:
     m = _monitors.get(patient_id) or {"patient_id": patient_id, "ratings": [], "last_sent_at": None, "last_send_error": "", "next_at": None,
                                       "active": False, "interval_min": 30, "survey_on": False, "survey_every_min": 120,
                                       "survey_next_at": None, "survey_last_sent_at": None, "survey_error": "",
-                                      "pain_sent": [], "survey_sent": [], "calls": [], "call_error": ""}
+                                      "pain_sent": [], "survey_sent": [], "messages": [], "calls": [], "call_error": ""}
     m.update(phone=phone, first_name=first_name.strip(), bed=bed.strip())
     _monitors[patient_id] = m
     return m
@@ -316,7 +341,13 @@ def all_status():
     return [status(m) for m in _monitors.values()]
 
 
-@router.post("/pain-checks/{patient_id}", response_model=Status)
+@router.get("/pain-checks/{patient_id}", response_model=Optional[MonitorStatus])
+def encounter_status(patient_id: str):
+    monitor = _monitors.get(patient_id)
+    return status(monitor) if monitor else None
+
+
+@router.post("/pain-checks/{patient_id}", response_model=MonitorStatus)
 def start(patient_id: str, req: StartRequest):
     existing = _monitors.get(patient_id)
     if existing and not req.phone.strip():
@@ -335,7 +366,7 @@ def start(patient_id: str, req: StartRequest):
     return status(m)
 
 
-@router.post("/pain-checks/{patient_id}/stop", response_model=Status)
+@router.post("/pain-checks/{patient_id}/stop", response_model=MonitorStatus)
 def stop(patient_id: str):
     m = _monitors.get(patient_id)
     if not m:
@@ -344,7 +375,7 @@ def stop(patient_id: str):
     return status(m)
 
 
-@router.post("/pain-checks/{patient_id}/send-now", response_model=Status)
+@router.post("/pain-checks/{patient_id}/send-now", response_model=MonitorStatus)
 def send_now(patient_id: str):
     m = _monitors.get(patient_id)
     if not m or not m["active"]:
@@ -362,7 +393,7 @@ class SurveyReminderRequest(BaseModel):
     send_now: bool = True
 
 
-@router.post("/pain-checks/{patient_id}/survey", response_model=Status)
+@router.post("/pain-checks/{patient_id}/survey", response_model=MonitorStatus)
 def survey_reminders(patient_id: str, req: SurveyReminderRequest):
     m = _monitors.get(patient_id)
     if req.phone.strip() or not m:
@@ -380,7 +411,7 @@ def survey_reminders(patient_id: str, req: SurveyReminderRequest):
     return status(m)
 
 
-@router.post("/pain-checks/{patient_id}/call", response_model=Status)
+@router.post("/pain-checks/{patient_id}/call", response_model=MonitorStatus)
 def call(patient_id: str):
     m = _monitors.get(patient_id)
     if not m:

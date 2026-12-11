@@ -12,6 +12,8 @@
   const FEEL = {better: 'Better than on arrival', same: 'About the same as on arrival', worse: 'Worse than on arrival'};
   const LANGS = 'English · Français · Español · हिन्दी · ਪੰਜਾਬੀ · ગુજરાતી';
   let link = null, busy = false, failed = '';
+  let example = null, showingExample = false, exampleError = '', historyExpanded = false;
+  let openTourExample = new URLSearchParams(location.search).get('checkins') === 'rehearsal';
   let pain = null, painPhone = '', painEvery = '30', painBusy = false, painErr = '';
 
   const time = ms => new Date(ms).toLocaleTimeString([], {hour: 'numeric', minute: '2-digit'});
@@ -39,13 +41,27 @@
     if (busy) return;
     busy = true;
     try {
-      const find = async () => (await getJSON('/patient-view/links')).find(l => l.patient_id === caseId) || null;
-      link = await find(); failed = '';
-      if (!link && create && record) { await getJSON('/patient-view/share', careBrief(record)); link = await find(); }
-      if (role === 'nurse') pain = (await getJSON('/pain-checks')).find(x => x.patient_id === caseId) || null;
+      link = await visitLink(); failed = '';
+      if (!link && create && record) { await getJSON('/patient-view/share', careBrief(record)); link = await visitLink(); }
+      if (role === 'nurse') pain = await getJSON('/pain-checks/' + encodeURIComponent(caseId));
     } catch (e) { failed = e.message; }
     finally { busy = false; }
+    if (openTourExample && role === 'nurse' && caseId === 'shah-demo' && !failed) {
+      openTourExample = false;
+      if (!link?.submissions?.length && !pain?.ratings?.length && !pain?.messages?.length) await loadExample();
+    }
     inject(true);
+  }
+  async function visitLink() {
+    try { return await getJSON('/patient-view/by-patient/' + encodeURIComponent(caseId)); }
+    catch (error) { if (error.status === 404) return null; throw error; }
+  }
+  async function loadExample() {
+    try {
+      example ||= await getJSON('notes/cardiac-checkin-rehearsal.json');
+      showingExample = true;
+      exampleError = '';
+    } catch (error) { exampleError = error.message; showingExample = false; }
   }
   function qrSvg(text) {
     if (typeof qrcode !== 'function') return '';
@@ -80,6 +96,59 @@
       ${said ? `<blockquote><small>In their words</small>${esc(said)}</blockquote>` : ''}${note ? `<blockquote><small>Note for the care team</small>${esc(note)}</blockquote>` : ''}
       <p class="fp-hint">Symptom answers go to the physician as suggestions to approve before the risk model uses them.</p></section>`;
   }
+  function checkinHistory() {
+    const surveys = link?.submissions || [], messages = pain?.messages || [];
+    const replies = pain?.ratings || [];
+    const canPreview = caseId === 'shah-demo' && !busy && !failed && !surveys.length && !messages.length && !replies.length;
+    const preview = canPreview && showingExample && example;
+    const answers = preview ? example.submissions : surveys;
+    const texts = preview ? example.messages : messages;
+    const stamp = at => new Date(at).toLocaleString([], {month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit'});
+    const entries = [
+      ...answers.map(data => ({type: 'survey', data})),
+      ...texts.map(data => ({type: 'message', data})),
+      ...replies.map(data => ({type: 'reply', data})),
+    ].sort((a, b) => b.data.at - a.data.at);
+    const outcome = {recorded: 'Recorded locally · no text sent', submitted: 'Submitted to Messages', failed: 'Send failed'};
+    const row = ({type, data}) => {
+      let body, title;
+      if (type === 'message') {
+        title = data.kind === 'pain' ? 'Chest pain check-in · SMS' : 'Survey reminder · SMS';
+        body = `<p class="message-copy">${esc(data.body)}</p><small>${esc(outcome[data.outcome] || 'Status unavailable')}</small>`;
+      } else if (type === 'reply') {
+        title = 'Patient response · check-in link';
+        body = `<p>${data.score == null ? 'Pain not rated' : 'Chest pain ' + esc(data.score) + '/5'}</p>
+          ${data.said ? '<blockquote>' + esc(data.said) + '</blockquote>' : ''}
+          ${data.note ? '<blockquote>' + esc(data.note) + '</blockquote>' : ''}`;
+      } else {
+        title = 'Patient survey';
+        const symptoms = (data.symptoms || []).map(s => SYM[s] || s).join(' · ') || 'Symptoms not answered';
+        const painScore = data.pain_score;
+        const note = [data.said_en || data.said, data.note_en || data.note].filter(Boolean).join(' · ');
+        body = `<p>${esc(FEEL[data.feeling] || 'Feeling not answered')} · ${esc(symptoms)}</p>
+          <p class="survey-measures"><strong>${painScore == null ? 'Pain not rated' : 'Pain ' + esc(painScore) + '/10'}</strong>
+          ${painScore == null ? '' : `<meter min="0" max="10" value="${esc(painScore)}" aria-label="Survey pain out of ten"></meter>`}
+          <span>${data.health_today == null ? 'Health not rated' : 'Health ' + esc(data.health_today) + '/100'}</span></p>
+          ${note ? `<blockquote>${esc(note)}</blockquote>` : ''}`;
+      }
+      return `<li><time>${esc(stamp(data.at))}</time><div><strong>${title}</strong>${body}</div></li>`;
+    };
+    const [prior, latest] = answers.slice(-2);
+    const trend = latest && prior.pain_score != null && latest.pain_score != null
+      ? `<p class="history-trend">Last two surveys <strong>Pain ${esc(prior.pain_score)}/10 → ${esc(latest.pain_score)}/10</strong></p>` : '';
+    const previewButton = canPreview ? `<button type="button" id="checkinExample" aria-pressed="${!!preview}">${preview ? 'Return to current encounter' : 'View rehearsal example'}</button>` : '';
+    return `<section id="checkinHistory" class="from-patient checkin-history" aria-labelledby="historyTitle">
+      <div class="fp-head"><h2 id="historyTitle">Cardiac symptom check-ins</h2>${previewButton}</div>
+      ${preview ? '<p class="example-label">Rehearsal example · synthetic survey responses and times · SMS recorded locally</p>' : ''}
+      ${trend}
+      ${texts.length ? `<p class="sms-summary">Latest SMS · ${esc(stamp(texts.at(-1).at))} · ${esc(outcome[texts.at(-1).outcome] || 'Status unavailable')}</p>` : ''}
+      ${failed ? '<p role="status">Check-in history could not refresh. Previously loaded entries are shown when available.</p>' : ''}
+      ${exampleError && canPreview ? '<p role="status">The rehearsal example could not load.</p>' : ''}
+      ${entries.length ? `<ol>${(historyExpanded ? entries : entries.slice(0, 4)).map(row).join('')}</ol>
+        ${entries.length > 4 ? `<button type="button" id="historyMore" aria-expanded="${historyExpanded}">${historyExpanded ? 'Show recent entries' : 'Show all ' + entries.length + ' entries'}</button>` : ''}`
+        : !failed ? '<p>Survey answers and outgoing SMS messages appear here as they are recorded for this visit.</p>' : ''}
+      </section>`;
+  }
   /* ---------- texts to the patient (nurse): pain check-ins and survey reminders ---------- */
   const clock = ms => ms ? new Date(ms).toLocaleTimeString([], {hour: 'numeric', minute: '2-digit'}) : '';
   let surveyEvery = '120';
@@ -112,7 +181,7 @@
     const base = '/pain-checks/' + encodeURIComponent(caseId);
     try {
       if ((kind === 'start' || kind === 'survey-on' || kind === 'survey-now') && !link && record) {   // check-ins and reminders link to the visit page
-        await getJSON('/patient-view/share', careBrief(record)); link = (await getJSON('/patient-view/links')).find(l => l.patient_id === caseId) || null;
+        await getJSON('/patient-view/share', careBrief(record)); link = await visitLink();
       }
       if (kind === 'start') pain = await getJSON(base, {phone: painPhone, interval_min: Number(painEvery), first_name: firstName(), bed: record?.bed || '', send_now: true});
       else if (kind === 'survey-on' || kind === 'survey-off' || kind === 'survey-now') {
@@ -123,7 +192,13 @@
     } catch (e) { painErr = e.message; }
     finally { painBusy = false; inject(true); }
   }
-  root.addEventListener('click', e => {
+  root.addEventListener('click', async e => {
+    if (e.target.closest('#checkinExample')) {
+      if (showingExample) showingExample = false;
+      else await loadExample();
+      inject(true);
+    }
+    if (e.target.closest('#historyMore')) { historyExpanded = !historyExpanded; inject(true); }
     if (e.target.closest('#pcToggle')) painAction(pain?.active ? 'stop' : 'start');
     if (e.target.closest('#pcNow')) painAction('send-now');
     if (e.target.closest('#pcSurveyToggle')) painAction(pain?.survey_on ? 'survey-off' : 'survey-on');
@@ -142,7 +217,9 @@
     else {
       const focusId = document.activeElement?.id, sel = focusId === 'pcPhone' ? [document.activeElement.selectionStart, document.activeElement.selectionEnd] : null;
       document.getElementById('painCard')?.remove();
-      document.querySelector('.nurse-head')?.insertAdjacentHTML('afterend', nurseCard() + painCard());
+      document.getElementById('checkinHistory')?.remove();
+      document.querySelector('.nurse-head')?.insertAdjacentHTML('afterend', nurseCard() + checkinHistory() + painCard());
+      if (focusId === 'checkinExample' || focusId === 'historyMore') document.getElementById(focusId)?.focus({preventScroll:true});
       if (focusId === 'pcPhone') { const i = document.getElementById('pcPhone'); i?.focus(); if (sel) i?.setSelectionRange(...sel); }
     }
   }

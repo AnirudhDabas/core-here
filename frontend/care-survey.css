@@ -1,4 +1,18 @@
 /* Bedside survey additions to the care views (care-survey.js). Matches care.css. */
+.checkin-history ol{list-style:none;margin:12px 0 0;padding:0}
+.checkin-history li{display:grid;grid-template-columns:9rem minmax(0,1fr);gap:12px;padding:12px 0;border-top:1px solid var(--line);overflow-wrap:anywhere}
+.checkin-history time,.checkin-history li small{color:var(--muted);font-size:.86rem;font-variant-numeric:tabular-nums}
+.checkin-history li p{margin:4px 0}
+.checkin-history .survey-measures{display:flex;align-items:center;flex-wrap:wrap;gap:10px;font-variant-numeric:tabular-nums}
+.checkin-history meter{width:65px;height:10px}
+.checkin-history .message-copy{white-space:pre-line}
+.checkin-history .history-trend{display:flex;flex-wrap:wrap;align-items:baseline;gap:8px 16px;color:#25483d}
+.checkin-history .history-trend strong{font-size:1.1rem;font-variant-numeric:tabular-nums}
+.checkin-history button{border:1px solid var(--line);border-radius:8px;background:#fff;color:#24483e;padding:8px 12px;cursor:pointer;font:inherit;font-weight:600}
+.checkin-history button[aria-pressed=true],.checkin-history button:hover{background:#173f35;color:#fff}
+.checkin-history .sms-summary{color:#465952;font-size:.9rem}
+.checkin-history .example-label{background:#faf1dd;color:#6b4d17;border-radius:6px;padding:6px 10px;font-weight:600}
+@media(max-width:600px){.checkin-history li{grid-template-columns:1fr;gap:3px}}
 .feel-card{display:grid;grid-template-columns:1fr auto;gap:24px;align-items:center;margin-top:18px;padding:clamp(20px,3vw,32px);border-radius:16px;background:#fffcf7;border:1px solid var(--line)}
 .feel-card h2{font-size:clamp(26px,2.6vw,36px);color:#57342e;margin:4px 0 8px}
 .feel-card .eyebrow{color:#885048}

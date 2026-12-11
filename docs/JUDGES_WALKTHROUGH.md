@@ -9,7 +9,7 @@ Run `./start-preview.ps1 -Approved -Port 8135` on Windows, then choose **Start t
 | 0:00–1:15 | Mahek | Open on Shah’s estimate, rewind the troponin evidence, reveal the repeat, then ask the copilot what it means |
 | 1:15–2:30 | Anirudh, then Ananya | Propose a correction, confirm it, inspect the before-and-after record, refresh the assessment and check guideline applicability |
 | 2:30–3:45 | Ammielle | Verify the ECG source, explain a fitted driver, show held-out calibration, then show what happened with arrival-only inputs |
-| 3:45–5:00 | Maggie | Identify a missing bedside observation, show the SBAR handoff for the current revision, then read Shah’s plain-language result and invite his check-in |
+| 3:45–5:00 | Maggie | Open Cardiac symptom check-ins. Compare two time-stamped surveys and the SMS reminder. If the encounter is empty, identify the rehearsal example aloud. Show the SBAR handoff, then Shah’s plain-language heart blood test and check-in. |
 
 On a fresh chart the untimed preparation screen points to **Confirm chart & score**. Review the findings, explicitly confirm, and choose **Begin tour**. An already confirmed chart opens directly on Shah’s current MI estimate. For a repeatable rehearsal of the original case, use a fresh browser profile. A prior confirmed withdrawal stays in the chart.
 

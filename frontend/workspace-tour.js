@@ -59,7 +59,7 @@
       tab: "summary",
       action: "voice",
       target: "#physicianVoice",
-      script: "Shah also has kidney disease. How should that affect our interpretation? I can ask that aloud or type it, then ask for the supporting finding in the same conversation. Anirudh, suppose the lab calls us back.",
+      script: "Shah also has kidney disease. How does that affect the troponin interpretation? Cohere Transcribe handles dictated questions. I can also type, then ask which chart finding supports the answer. Anirudh, suppose the lab calls back.",
       cue: "Use case question, then Send. Point to one returned source if available. Advance on time if the service is slow.",
       seconds: 25,
     },
@@ -70,7 +70,7 @@
       tab: "summary",
       action: "correction",
       target: "#physicianVoice",
-      script: "The lab calls. The three-hour troponin belongs to another encounter. Cohere turns that correction into a proposal. I check the value and timestamp before I apply it. Until then Shah’s chart hasn’t changed.",
+      script: "The lab calls. The three-hour troponin belongs to another encounter. Our default router, Command A+, turns that correction into a proposal. I check the value and timestamp before applying it to Shah’s chart.",
       cue: "Use sample request, Send, then inspect the proposal. Only apply it if it identifies the intended result.",
       seconds: 24,
     },
@@ -103,7 +103,7 @@
       tab: "assessment",
       action: "guidance",
       target: "#guidancePanel .review-item.drafted, #guidancePanel .time-alert, #guidancePanel .guidance-empty, #guidancePanel .guidance-intro",
-      script: "A guideline about reperfusion in ST-elevation MI has a specific population. We need to check Shah’s ECG before using it. Cohere retrieves and reranks Canadian guidance, then drafts questions linked to the chart and the passage. Ammielle, show us the ECG source.",
+      script: "Does this reperfusion guideline apply to Shah? We check his ECG for ST elevation. Cohere Embed 4 retrieves Canadian guidance and Rerank 5 Pro ranks the passages. The physician can open the source. Ammielle, show us the ECG wording.",
       cue: "Choose Find guidance. Open one returned citation or read its exclusion. If retrieval is unavailable, continue to the original note.",
       seconds: 18,
     },
@@ -114,7 +114,7 @@
       tab: "chart",
       action: "source",
       target: "#sourceMark, #sourceBody, #pullChart",
-      script: "The admission note says “no ST-segment elevation.” Dropping that first word changes the model input and which guideline applies. Cohere’s extraction keeps the source words for the clinician to check.",
+      script: "The admission note says “no ST-segment elevation.” Dropping the first word changes both the model input and which guideline applies. Command A+ extracts the ECG finding with the original words so the physician can check it.",
       cue: "Read the actual highlighted quote. The release uses only the supplied synthetic note for this case.",
       seconds: 16,
     },
@@ -153,13 +153,13 @@
     },
     {
       who: "Maggie",
-      title: "What still needs checking at the bedside?",
-      text: "The nurse sees a bedside early-warning score alongside recorded vitals. Missing observations stay visible.",
-      page: nurse,
+      title: "How have Shah’s symptoms changed?",
+      text: "Compare Shah’s time-stamped survey answers and the status of the SMS reminder.",
+      page: nurse + "&checkins=rehearsal",
       action: "observations",
-      target: ".news2-now, .vitals-panel",
-      script: "A nurse coming to bed 12 has a different question. What do I need to check now? Here’s the bedside early-warning score. If a component is missing, the nurse sees what still needs measuring.",
-      cue: "Read the NEWS2 status and any missing observation shown. Leave it unrecorded unless actually measured.",
+      target: "#checkinHistory",
+      script: "At the bedside, I want to know what changed. Here’s the SMS reminder. Compare the two surveys for pain, where it spreads, and sweating. These are Shah’s reports. The physician reviews suggested symptom changes before they affect the estimate.",
+      cue: "If the rehearsal example opens, identify it aloud. Read the SMS status, then compare the pain scores and reported symptoms.",
       seconds: 17,
     },
     {
@@ -596,6 +596,13 @@
       } else if (panel?.querySelector('.time-alert, .guidance-empty')) {
         message = 'Read the retrieval or draft status shown here. Continue to the original ECG wording on the next stop.';
       }
+      if (q('p', card).textContent !== message) q('p', card).textContent = message;
+    }
+    if (currentStep.action === 'observations') {
+      const preview = activeDoc()?.querySelector('#checkinHistory .example-label');
+      const message = preview
+        ? 'Rehearsal example. The SMS was recorded locally. Compare the two pain scores and the later report of spreading pain.'
+        : currentStep.text;
       if (q('p', card).textContent !== message) q('p', card).textContent = message;
     }
     // The app can replace the entire case surface when a prediction or a voice reply arrives.

@@ -67,14 +67,14 @@ const scenes = [
     'quote',
     'Cohere · chart extraction',
     'Show me the exact words.',
-    'Select a finding to trace it to the chart. The quoted span travels with the structured fact into clinician review.',
+    'Command A+ extracts ECG findings, troponin values and symptoms with the source words. Select a finding to check it against the chart.',
     'A chart statement can change meaning if we lose a single word. Take the ECG finding. The note explicitly says no ST-segment elevation. Switch to the repeat troponin and the exact timestamp and units come with it. These are saved extraction results from our synthetic note, so anyone can inspect the source during a review.',
   ],
   [
     'evidence',
     'Cohere · retrieval',
     'A good citation can still be a poor fit.',
-    'Dil searches a reviewed Canadian Cardiovascular Society corpus. The clinical context determines which retrieved passages may support a draft.',
+    'Cohere Embed 4 and Rerank 5 Pro find relevant Canadian Cardiovascular Society passages. The ECG and clinical context determine which guidance applies.',
     'We filter the reviewed Canadian guidelines for applicability, then use Cohere Embed and Rerank to find relevant passages. Shah’s ECG has no ST elevation, which excludes this reperfusion passage. Try the search: if nothing clears the relevance threshold, we show that result. Anirudh, what if the clinician spots an error in the chart?',
   ],
   [
@@ -95,7 +95,7 @@ const scenes = [
     'handoff',
     'One encounter · three perspectives',
     'Who needs to know what next?',
-    'The physician reviews the estimate. The nurse prepares a handoff. The patient gets a plain-language brief with space for questions.',
+    'The physician sees the MI estimate. The nurse can compare chest pain, radiation and breathlessness across patient surveys and see the SMS reminders. Shah can open his blood results and report a change.',
     'Back in Shah’s original encounter, switch from physician to nurse to patient. The nurse needs confirmed findings and a clear request for the next shift. Shah needs language he can use and a way to raise questions.',
   ],
   [
