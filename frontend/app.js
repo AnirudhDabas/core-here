@@ -1,7 +1,9 @@
 'use strict';
 const $ = s => document.querySelector(s);
 const escapeHtml = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const storageKey='better-clinician-v2';
+const developmentMock = window.modelHealth?.model_selection === 'mock';
+const storageKey = developmentMock ? 'six-hour-development-mock-v1' : 'six-hour-clinical-v1';
+$('#illustrativeBanner').hidden = !developmentMock;
 /* A patient starts as an identity and a pointer to today's note. Everything clinical is filled by the chart flow (chart.js). */
 function newPatient(seed){return {noteText:'',extraction:null,proposedInput:null,input:null,mappingNotes:[],history:null,prediction:null,predictedRevision:null,temporal:{observations:[],assessments:[]},revision:1,confirmed:false,reviewedRevision:null,notes:[],completed:false,...seed};}
 function freshPatients(){return structuredClone(CASES).map(c=>newPatient({...c,arrivedAt:new Date(Date.now()-(c.arrivedMinutesAgo??60)*60000).toISOString()}));}
@@ -18,8 +20,15 @@ for (const patient of patients) {
     }
   }
 }
-let selectedId=null,view='patients',activeTab='summary',query='',filter='all',drafts={},toastTimer;
-let workspaceModelStatus = 'checking';
+let selectedId='shah-demo',view='patients',activeTab='summary',query='',filter='all',drafts={},toastTimer;
+let workspaceModelStatus = window.modelHealth?.model_status || 'error';
+for (const p of patients) {
+  if (p.prediction && (!window.modelHealth?.model_version || p.prediction.model?.version !== window.modelHealth.model_version)) {
+    p.prediction = null;
+    p.predictedRevision = null;
+    p.temporal.assessments = p.temporal.assessments.filter(a=>a.origin !== 'model');
+  }
+}
 function persist(){try{localStorage.setItem(storageKey,JSON.stringify({version:2,patients}));}catch{storageAvailable=false;toast('Browser storage unavailable. Changes will last for this session only.');}}
 function toast(message){$('#toast').textContent=message;$('#toast').classList.add('visible');clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('#toast').classList.remove('visible'),4500);}
 const current=()=>patients.find(p=>p.id===selectedId);
@@ -34,40 +43,29 @@ function sidebar(){
  $('#patientsNav').classList.toggle('active',view==='patients'&&!selectedId);$('#settingsNav').classList.toggle('active',view==='settings');
  $('#recentPatients').querySelectorAll('[data-patient]').forEach(b=>b.onclick=()=>openPatient(b.dataset.patient));
 }
-function openPatient(id){stopClinicianTools();markSeen(current());view='patients';recentIds=[id,...recentIds.filter(x=>x!==id)];selectedId=id;activeTab=patients.find(p=>p.id===id)?.extraction?'summary':'chart';render();window.scrollTo(0,0);}
+function openPatient(id){stopClinicianTools();markSeen(current());view='patients';recentIds=[id,...recentIds.filter(x=>x!==id)];selectedId=id;activeTab='summary';render();window.scrollTo(0,0);}
 function showPatients(){stopClinicianTools();markSeen(current());view='patients';selectedId=null;render();}
 function showSettings(){stopClinicianTools();markSeen(current());view='settings';selectedId=null;render();}
 function setTab(tab) {
   if (tab === activeTab) return;
-  const previous = $('.tabs .tab.active');
-  const scroll = previous?.parentElement.scrollLeft ?? 0;
-  const before = previous?.getBoundingClientRect();
-  const animate = before && !matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const transform = animate ? getComputedStyle(previous, '::before').transform : 'none';
-  const offset = transform === 'none' ? null : new DOMMatrixReadOnly(transform);
+  const previousNav = document.querySelector('.nav-active')?.getBoundingClientRect();
   stopClinicianTools();
   activeTab = tab;
   render();
-  const next = $('.tabs .tab.active');
-  if (!next) return;
-  const tabs = next.parentElement;
-  tabs.scrollLeft = scroll;
-  const edge = next.getBoundingClientRect(), bounds = tabs.getBoundingClientRect();
-  if (edge.right > bounds.right) tabs.scrollLeft += edge.right - bounds.right + 5;
-  if (edge.left < bounds.left) tabs.scrollLeft -= bounds.left - edge.left + 5;
-  if (!animate) return;
-  const after = next.getBoundingClientRect();
-  if (!after.width) return;
-  next.style.setProperty('--tab-offset', (before.left + (offset?.e ?? 0) - after.left) + 'px');
-  next.style.setProperty('--tab-scale', String(before.width * (offset?.a ?? 1) / after.width));
-  next.classList.add('tab-arriving');
-  $('#patientContent').classList.add('panel-arriving');
+  const marker = document.querySelector('.nav-active');
+  if (previousNav && marker && !matchMedia('(prefers-reduced-motion:reduce)').matches) {
+    const next = marker.getBoundingClientRect();
+    marker.animate([{ transform: `translate(${previousNav.left-next.left}px,${previousNav.top-next.top}px)` },
+      { transform:'translate(0,0)' }], {duration:260, easing:'cubic-bezier(.2,.8,.25,1)'});
+  }
+  $('#patientContent')?.classList.add('surface-arrive');
+  window.scrollTo({top:0,behavior:'instant'});
 }
-function render(){closeConversationInput();cleanupToolUrls();sidebar(); if(!selectedId)syncWorkspaceVoice(null); if(view==='settings'){renderSettings();return;} if(!selectedId){$('#breadcrumb').innerHTML='Workspace <span>/</span> My patients';renderRoster();}else{const p=current();if(!p){showPatients();return;}markSeen(p);$('#breadcrumb').innerHTML=`My patients <span>/</span> ${escapeHtml(p.name)}`;renderPatient(p);}}
+function render(){document.body.classList.toggle('in-case',Boolean(selectedId));closeConversationInput();cleanupToolUrls();sidebar(); if(!selectedId)syncWorkspaceVoice(null); if(view==='settings'){renderSettings();return;} if(!selectedId){$('#breadcrumb').innerHTML='Workspace <span>/</span> My patients';renderRoster();}else{const p=current();if(!p){showPatients();return;}markSeen(p);$('#breadcrumb').innerHTML=`My patients <span>/</span> ${escapeHtml(p.name)}`;renderPatient(p);}}
 function renderRoster(){
- $('#main').innerHTML=`<div class="board-head"><div><h1>My patients</h1><p class="board-sub" id="boardSub"></p></div><div class="board-actions"><button class="button small spark" id="handoffBtn" title="Cohere drafts a cited shift handoff from the board">✦ Handoff summary</button><button class="button small" id="pullAll" title="Extract every chart that has not been pulled yet">⇣ Pull all charts</button><button class="button small replay" id="replayBtn" aria-pressed="false" title="Demo: play the shift forward 10 minutes every 1.5 seconds">▶ Replay shift</button><button class="button small" id="advanceClock" title="Demo: move the clock forward 30 minutes">◷ +30 min</button><button class="button primary small" id="addPatient"><span class="plus" aria-hidden="true">+</span>Add patient</button></div></div>
+ $('#main').innerHTML=`<div class="board-head"><div><h1>My patients</h1><p class="board-sub" id="boardSub"></p></div><div class="board-actions"><button class="button small spark" id="handoffBtn" title="Cohere drafts a cited shift handoff from the board">Handoff summary</button><button class="button small" id="pullAll" title="Extract every chart that has not been pulled yet">⇣ Pull all charts</button><button class="button small replay" id="replayBtn" aria-pressed="false" title="Demo: play the shift forward 10 minutes every 1.5 seconds">▶ Replay shift</button><button class="button small" id="advanceClock" title="Demo: move the clock forward 30 minutes">◷ +30 min</button><button class="button primary small" id="addPatient"><span class="plus" aria-hidden="true">+</span>Add patient</button></div></div>
  <div class="kpis" role="group" aria-label="Filter patients" id="kpis"></div>
- <section class="panel board"><div class="board-toolbar"><form class="ask-board" id="askForm" role="search" aria-label="Ask the board"><span class="ask-spark" aria-hidden="true">✦</span><input id="askInput" autocomplete="off" placeholder="Ask the board, or ask it to update a status or draft a note…" aria-label="Ask a question about the board"><button class="ask-mic" type="button" id="askMic" data-state="idle" aria-label="Speak a request" title="Speak to the board (e.g. “Mark bed 12 for cardiology consult”)"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/></svg></button><button class="button small primary" type="submit">Ask</button></form><label class="search"><span class="search-lens" aria-hidden="true"></span><input type="search" id="patientSearch" aria-label="Search patients by name, record ID, or location" placeholder="Search name, record ID, or bed…" value="${escapeHtml(query)}"></label><label class="sort-label">Sort by <select id="rosterSort">${ROSTER_SORTS.map(([id,label])=>`<option value="${id}" ${rosterSort===id?'selected':''}>${label}</option>`).join('')}</select></label></div><div id="askResult"></div><div id="directoryRows"></div><div class="table-foot"><span id="resultCount"></span><span>Likelihood is the model’s probability of MI at presentation from the first 6 h of information, scored once the chart is confirmed.${cutoffs(.05)?'':' Set Low/High cut-offs in Settings for labels.'}</span></div></section>${!storageAvailable?'<p class="notice">Browser storage unavailable. Changes are kept only for this session.</p>':''}`;
+ <section class="panel board"><div class="board-toolbar"><form class="ask-board" id="askForm" role="search" aria-label="Ask the board"><input id="askInput" autocomplete="off" placeholder="Ask the board, or ask it to update a status or draft a note…" aria-label="Ask a question about the board"><button class="ask-mic" type="button" id="askMic" data-state="idle" aria-label="Speak a request" title="Speak to the board (e.g. “Mark bed 12 for cardiology consult”)"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/></svg></button><button class="button small primary" type="submit">Ask</button></form><label class="search"><span class="search-lens" aria-hidden="true"></span><input type="search" id="patientSearch" aria-label="Search patients by name, record ID, or location" placeholder="Search name, record ID, or bed…" value="${escapeHtml(query)}"></label><label class="sort-label">Sort by <select id="rosterSort">${ROSTER_SORTS.map(([id,label])=>`<option value="${id}" ${rosterSort===id?'selected':''}>${label}</option>`).join('')}</select></label></div><div id="askResult"></div><div id="directoryRows"></div><div class="table-foot"><span id="resultCount"></span><span>Likelihood is the model’s probability of MI at presentation from the first 6 h of information, scored once the chart is confirmed.${cutoffs(.05)?'':' Set Low/High cut-offs in Settings for labels.'}</span></div></section>${!storageAvailable?'<p class="notice">Browser storage unavailable. Changes are kept only for this session.</p>':''}`;
  $('#addPatient').onclick=()=>$('#newPatientDialog').showModal();
  $('#patientSearch').oninput=e=>{query=e.target.value;renderRows();};
  $('#rosterSort').onchange=e=>{rosterSort=e.target.value;renderRows();};
@@ -104,10 +102,12 @@ function renderRows(){
  if($('#clearSearch'))$('#clearSearch').onclick=()=>{query='';filter='all';renderRoster();$('#patientSearch').focus();};
 }
 function renderPatient(p){
+ const focused=document.activeElement, previousForm=focused?.form;
+ const resumeInput=activeTab==='chart' && previousForm?.id==='inputForm' && previousForm.dataset.caseId===p.id &&
+   previousForm.dataset.revision===String(p.revision) ? focused.name : '';
  ensureTemporal(p);
- $('#main').innerHTML=`<button class="text-button back" id="backPatients">← My patients</button><div class="patient-header"><div class="patient-identity"><span class="mini-avatar">${escapeHtml(p.initials)}</span><div class="identity-text"><h1>${escapeHtml(p.name)}</h1>${patientFacts(p)}</div></div><div class="patient-actions">${careStatusMarkup(p,elapsedHours(p),{compact:true})}<button class="button primary" id="encounterAction">${p.completed?'Add session note':'Open Notes'} <span aria-hidden="true">→</span></button></div></div>
- <nav class="tabs" aria-label="Patient workspace">${[['summary','Summary'],['chart','Chart & sources'],['overtime','Over time'],['encounter','Notes'],['assessment','MI assessment']].map(([id,label])=>`<button class="tab ${activeTab===id?'active':''}" data-tab="${id}" aria-current="${activeTab===id?'page':'false'}">${label}</button>`).join('')}</nav><div id="physicianVoiceSlot"></div><div id="patientContent"></div>`;
- $('#backPatients').onclick=showPatients;$('#encounterAction').onclick=()=>setTab('encounter');
+ if(p.confirmed && !p.confirmedReviews?.length)syncConfirmedReview(p);
+ renderInstrument(p);
  const tabs = [...document.querySelectorAll('[data-tab]')];
  tabs.forEach((button, index) => {
    button.onclick = () => {
@@ -116,14 +116,16 @@ function renderPatient(p){
    };
    button.onkeydown = event => {
      const target = {ArrowLeft: (index + tabs.length - 1) % tabs.length,
-       ArrowRight: (index + 1) % tabs.length, Home: 0, End: tabs.length - 1}[event.key];
+       ArrowRight: (index + 1) % tabs.length, ArrowUp: (index + tabs.length - 1) % tabs.length, ArrowDown: (index + 1) % tabs.length, Home: 0, End: tabs.length - 1}[event.key];
      if (target === undefined) return;
      event.preventDefault();
      tabs[target].focus();
    };
  });
- ({summary:renderSummary,chart:renderChart,overtime:renderOverTime,encounter:renderEncounter,assessment:renderAssessment}[activeTab])(p);
+ ({summary:renderRisk,history:renderChanges,chart:renderChart,overtime:renderEvidence,encounter:renderEncounter,assessment:renderAssessment}[activeTab])(p);
  mountClinicianTools(p);
+ if(resumeInput)$('#inputForm')?.elements.namedItem(resumeInput)?.focus({preventScroll:true});
+ if(activeTab==='assessment')simplifyReview();
  mountTemporalSummary(p);
  mountCareStatus(p);
  syncWorkspaceVoice(p);
@@ -216,16 +218,6 @@ $('#resetDemo').onclick=()=>{if(!window.confirm('Reset the workspace? This clear
 $('#closeDialog').onclick=$('#cancelDialog').onclick=()=>$('#newPatientDialog').close();
 $('#newPatientForm').onsubmit=e=>{e.preventDefault();const data=new FormData(e.target);const name=data.get('name').trim(),bed=data.get('bed').trim(),reason=data.get('reason').trim(),note=data.get('note').trim(),fhirId=data.get('fhirId').trim()||null;if(!name||!bed||!reason||!note){toast('Enter a name, location, presenting concern and today’s note.');return;}const id='PT-'+Date.now().toString(36).toUpperCase();patients.push(newPatient({id,fhirId,name,bed,reason,initials:name.split(/\s+/).slice(0,2).map(x=>x[0]).join('').toUpperCase(),source:'Note entered at intake',noteText:note,arrivedAt:new Date(nowMs()).toISOString()}));persist();$('#newPatientDialog').close();e.target.reset();openPatient(id);toast('Patient added. Pull the chart to begin.');};
 render();
-void fetch('/health', {cache: 'no-store'}).then(response => {
-  if (!response.ok) throw new Error('Health check failed');
-  return response.json();
-}).then(health => {
-  workspaceModelStatus = health.model_status;
-  render();
-}).catch(() => {
-  workspaceModelStatus = 'error';
-  render();
-});
 window.addEventListener('pagehide', () => syncWorkspaceVoice(null));
 window.addEventListener('pageshow', event => { if (event.persisted) render(); });
 document.addEventListener('keydown', event => {
@@ -238,3 +230,5 @@ document.addEventListener('keydown', event => {
   }
 });
 
+
+void loadShahExtraction();

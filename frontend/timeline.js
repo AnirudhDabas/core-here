@@ -16,13 +16,20 @@ function temporalView(p) {
   return temporalViews.get(p.id);
 }
 function availableObservations(p,at) {
-  return (p.temporal?.observations||[]).filter(o=>o.kind!=='Imaging order'&&o.availableAt!==null&&o.availableAt<=at&&(o.takenAt===null||o.takenAt<=at)).sort((a,b)=>a.availableAt-b.availableAt||String(a.id).localeCompare(String(b.id)));
+  return (p.temporal?.observations||[]).filter(o=>!o.retraction&&o.kind!=='Imaging order'&&o.availableAt!==null&&o.availableAt<=at&&(o.takenAt===null||o.takenAt<=at)).sort((a,b)=>a.availableAt-b.availableAt||String(a.id).localeCompare(String(b.id)));
+}
+function displayObservations(p,at) {
+  return availableObservations(p,at).filter(o=>at>=6 || !(o.fromNote && o.timeStated===false));
 }
 function temporalFingerprint(p,at) {
   return JSON.stringify(availableObservations(p,at).map(o=>[o.id,o.value,o.unit,o.takenAt,o.availableAt]));
 }
+function hasWithdrawnEvidence(p,assessment) {
+  const evidence = new Set([...(assessment.evidenceIds ?? []), ...(assessment.evidenceSnapshots ?? []).map(o => o.id)]);
+  return (p.temporal?.observations ?? []).some(o => o.retraction && evidence.has(o.id));
+}
 function latestTemporalAssessment(p,at=6) {
-  return (p.temporal?.assessments||[]).filter(a=>a.at<=at&&(a.origin!=='model'||workspaceModelStatus==='ready')).slice().sort((a,b)=>b.at-a.at||(b.sequence||0)-(a.sequence||0))[0]||null;
+  return (p.temporal?.assessments||[]).filter(a=>a.at<=at&&!hasWithdrawnEvidence(p,a)&&(a.origin!=='model'||workspaceModelStatus==='ready')).sort((a,b)=>b.at-a.at||(b.sequence||0)-(a.sequence||0))[0]||null;
 }
 function testKey(o) {return o.test.trim().toLowerCase();}
 function compareObservations(previous,current) {
@@ -35,7 +42,7 @@ function compareObservations(previous,current) {
 }
 function observationChanges(p,at) {
   const previous=new Map(),changes=[];
-  for(const o of availableObservations(p,at).slice().sort((a,b)=>(a.takenAt??a.availableAt)-(b.takenAt??b.availableAt)||a.availableAt-b.availableAt)) {
+  for(const o of displayObservations(p,at).slice().sort((a,b)=>(a.takenAt??a.availableAt)-(b.takenAt??b.availableAt)||a.availableAt-b.availableAt)) {
     const key=testKey(o),prior=previous.get(key);
     if(prior) changes.push({observation:o,previous:prior,comparison:compareObservations(prior,o)});
     previous.set(key,o);
@@ -43,6 +50,7 @@ function observationChanges(p,at) {
   return changes;
 }
 function observationState(o,at) {
+  if(o.retraction) return 'Withdrawn';
   if(o.takenAt!==null&&o.takenAt>at) return 'Scheduled';
   if(o.kind==='Imaging order') return 'Order only';
   if(o.availableAt===null) return o.value===null?'Pending':'Availability unknown';
@@ -64,7 +72,7 @@ function riskStateText(p) {
 function temporalRiskCard(p) {
   ensureTemporal(p);
   const a=latestModelAssessment(p),state=riskStateText(p),category=assessmentCategory(a);
-  const clinician=(p.temporal.assessments||[]).filter(x=>x.origin==='clinician').sort((x,y)=>y.at-x.at||(y.sequence||0)-(x.sequence||0))[0];
+  const clinician=(p.temporal.assessments||[]).filter(x=>x.origin==='clinician'&&!hasWithdrawnEvidence(p,x)).sort((x,y)=>y.at-x.at||(y.sequence||0)-(x.sequence||0))[0];
   const clinicianRow=clinician?`<div class="data-row"><span>Clinician’s own assessment</span><strong>${likelihoodLabels[clinician.category]} · ${hourLabel(clinician.at)}</strong></div>`:'';
   if(!a) return `<section class="risk-panel"><div class="risk-main"><div class="risk-title">MI LIKELIHOOD AT PRESENTATION<span class="preview-tag">PENDING</span></div><div class="risk-value unassessed">${state?state[0]:'Not scored'}</div><p class="risk-subtitle">Using information from the first 6 hours</p></div><div class="risk-details">${clinicianRow}<p class="tool-hint">${state?state[1]:'Confirm the chart to score this patient.'}</p><button class="button" data-go="${state?state[2]:'chart'}">${state?state[3]:'Open chart →'}</button></div></section>`;
   const times=timesAverage(a.probability,a.prevalence),c=cutoffs(a.prevalence),iv=a.interval;
@@ -78,7 +86,7 @@ function temporalSummaryMarkup(p) {
 }
 function likelihoodChart(p,at) {
   const list=modelAssessments(p),known=list.filter(a=>a.at<=at);
-  const clinician=p.temporal.assessments.filter(a=>a.origin==='clinician'&&a.at<=at);
+  const clinician=p.temporal.assessments.filter(a=>a.origin==='clinician'&&a.at<=at&&!hasWithdrawnEvidence(p,a));
   if(!list.length) return workspaceModelStatus==='pending'
     ? '<div class="empty-time"><strong>Prediction unavailable</strong><p>The approved model artifact is not loaded.</p></div>'
     : '<div class="empty-time"><strong>No model estimate yet</strong><p>Confirm the chart to score each point in time a troponin result became available.</p></div>';
@@ -89,12 +97,12 @@ function likelihoodChart(p,at) {
 }
 function renderOverTime(p) {
   ensureTemporal(p);
-  const v=temporalView(p),known=availableObservations(p,v.at),a=latestTemporalAssessment(p,v.at);
+  const v=temporalView(p),known=displayObservations(p,v.at),a=latestTemporalAssessment(p,v.at);
   const pending=p.temporal.observations.filter(o=>observationState(o,v.at)==='Pending').length;
   const stale=a&&a.inputKey!==temporalFingerprint(p,v.at);
-  $('#patientContent').innerHTML=`<div class="time-heading"><div><p class="eyebrow">THE FIRST SIX HOURS</p><h2>Every result. Every change. In context.</h2><p>Track information available to the clinician and the assessment it informed.</p>${latestLikelihoodStrip(p)}</div><div class="time-heading-actions"><button class="button" id="openObservation">+ Add test or result</button><button class="button primary" id="openTimedAssessment">Record assessment</button></div></div>
-  <section class="panel time-controls"><div class="time-control-top"><div><strong id="asOfText">Viewing ${hourLabel(v.at)} after presentation</strong><p id="asOfHint">${v.at===6?'Full six-hour record':'Historical view · later results are hidden'}</p></div><button class="text-button" id="jumpLatest">Back to latest →</button></div><label class="sr-label" for="encounterTime">View information available by hours after presentation</label><input id="encounterTime" type="range" min="0" max="6" step="0.05" value="${v.at}"><div class="time-ruler"><span>Presentation</span><span>1h</span><span>2h</span><span>3h</span><span>4h</span><span>5h</span><span>6h</span></div><div class="event-shortcuts">${[...new Set(p.temporal.observations.map(o=>o.availableAt).filter(t=>t!==null&&t<=6))].sort((a,b)=>a-b).map(t=>`<button class="event-time ${v.at===t?'active':''}" data-hour="${t}">${hourLabel(t)} · result</button>`).join('')}</div></section>
-  <div class="time-main-grid"><div class="stack"><section class="panel"><div class="panel-head"><div><h2>Likelihood over time</h2><p>MI at presentation · scored with the information available at each time</p></div><span class="pill">Model output</span></div><div class="card-body" id="likelihoodChart"></div></section><section class="panel"><div class="panel-head"><div><h2>Test result trends</h2><p>Measurements shown once results become available</p></div><label class="sr-label" for="trendTest">Choose test to chart</label><select id="trendTest" class="trend-select"></select></div><div class="card-body" id="resultTrend"></div></section><section class="panel"><div class="panel-head"><div><h2>Tests & observations</h2><p>Collection or measurement time is separate from result availability.</p></div><span class="pill" id="observationCount"></span></div><div id="observationsTable"></div></section></div><div class="stack"><section class="panel"><div class="panel-head"><h2 id="snapshotTitle">Assessment at this point</h2></div><div class="card-body" id="timeAssessment"></div></section><section class="panel"><div class="panel-head"><h2>Numerical changes</h2></div><div class="card-body"><label class="highlight-control">Highlight changes of at least <span><input id="changeThreshold" type="number" min="0" max="1000" value="${v.highlight}" aria-label="Highlight percentage threshold"> %</span></label><p class="tool-hint">A display filter, not a clinical significance threshold.</p><div id="numericalChanges"></div></div></section><section class="panel"><div class="panel-head"><h2>Why the likelihood changed</h2></div><div class="card-body" id="assessmentHistory"></div></section></div></div>
+  $('#patientContent').innerHTML=`<div class="time-heading"><div><p class="eyebrow">THE FIRST SIX HOURS</p><h2>Every result. Every change. In context.</h2><p>Track information available to the clinician and the assessment it informed.</p><div id="fullWindowStrip">${latestLikelihoodStrip(p)}</div></div><div class="time-heading-actions"><button class="button" id="openObservation">+ Add test or result</button><button class="button primary" id="openTimedAssessment">Record assessment</button></div></div>
+  <section class="panel time-controls"><div class="time-control-top"><div><strong id="asOfText">Viewing ${hourLabel(v.at)} after presentation</strong><p id="asOfHint">${v.at===6?'Full six-hour record':'Historical view · later results are hidden'}</p></div><button class="text-button" id="jumpLatest">Back to latest →</button></div><label class="sr-label" for="encounterTime">View information available by hours after presentation</label><input id="encounterTime" type="range" min="0" max="6" step="0.05" value="${v.at}"><div class="time-ruler"><span>Presentation</span><span>1h</span><span>2h</span><span>3h</span><span>4h</span><span>5h</span><span>6h</span></div><div class="event-shortcuts">${[...new Set(p.temporal.observations.filter(o=>!o.retraction).map(o=>o.availableAt).filter(t=>t!==null&&t<=6))].sort((a,b)=>a-b).map(t=>`<button class="event-time ${v.at===t?'active':''}" data-hour="${t}">${hourLabel(t)} · result</button>`).join('')}</div></section>
+  <div class="time-main-grid"><div class="stack"><section class="panel"><div class="panel-head"><div><h2>Likelihood over time</h2><p>MI at presentation · model replay varies available troponin and holds other reviewed inputs fixed</p></div><span class="pill">Model output</span></div><div class="card-body" id="likelihoodChart"></div></section><section class="panel"><div class="panel-head"><div><h2>Test result trends</h2><p>Measurements shown once results become available</p></div><label class="sr-label" for="trendTest">Choose test to chart</label><select id="trendTest" class="trend-select"></select></div><div class="card-body" id="resultTrend"></div></section><section class="panel"><div class="panel-head"><div><h2>Tests & observations</h2><p>Collection or measurement time is separate from result availability.</p></div><span class="pill" id="observationCount"></span></div><div id="observationsTable"></div></section></div><div class="stack"><section class="panel"><div class="panel-head"><h2 id="snapshotTitle">Assessment at this point</h2></div><div class="card-body" id="timeAssessment"></div></section><section class="panel"><div class="panel-head"><h2>Numerical changes</h2></div><div class="card-body"><label class="highlight-control">Highlight changes of at least <span><input id="changeThreshold" type="number" min="0" max="1000" value="${v.highlight}" aria-label="Highlight percentage threshold"> %</span></label><p class="tool-hint">A display filter, not a clinical significance threshold.</p><div id="numericalChanges"></div></div></section><section class="panel"><div class="panel-head"><h2>Why the likelihood changed</h2></div><div class="card-body" id="assessmentHistory"></div></section></div></div>
   <div class="notice"><span class="notice-icon">i</span><p>Results come from the confirmed chart; times are taken from the words in the note. Adding or correcting a result here changes the chart, which must be confirmed again before it is rescored. Clinician-recorded assessments are kept separately from model estimates.</p></div><div id="timeEntryHost"></div>`;
   const tests=[...new Map(p.temporal.observations.filter(o=>typeof o.value==='number'&&o.kind!=='Imaging order').map(o=>[testKey(o),o.test])).entries()];
   if(!tests.some(([key])=>key===v.test))v.test=tests[0]?.[0]||'';
@@ -110,26 +118,23 @@ function renderOverTime(p) {
   paintTemporalData(p);
 }
 function paintTemporalData(p) {
-  const v=temporalView(p),known=availableObservations(p,v.at),a=latestTemporalAssessment(p,v.at);
+  const v=temporalView(p),known=displayObservations(p,v.at),a=latestTemporalAssessment(p,v.at);
   $('#asOfText').textContent='Viewing '+hourLabel(v.at)+' after presentation';
   $('#asOfHint').textContent=v.at===6?'Full six-hour record':'Historical view · later results are hidden';
+  $('#fullWindowStrip').hidden=v.at<6;
   $('#likelihoodChart').innerHTML=likelihoodChart(p,v.at);
   document.querySelectorAll('[data-hour]').forEach(b=>b.classList.toggle('active',Number(b.dataset.hour)===v.at));
   $('#timeAssessment').innerHTML=a?`${assessmentBadge(a)}<p class="time-assessment-meta">${hourLabel(a.at)} · ${assessmentOrigin(a)}</p>${a.inputKey!==temporalFingerprint(p,v.at)?'<p class="time-alert">Results changed after this assessment.</p>':''}<p class="assessment-explanation">${escapeHtml(a.reason)}</p><div class="assessment-evidence">${(a.evidenceSnapshots||(a.evidenceIds||[]).map(id=>known.find(o=>o.id===id)).filter(Boolean)).filter(o=>o.availableAt<=v.at).map(o=>`<span class="pill">${escapeHtml(o.test)} · ${observedValue(o)}</span>`).join('')}</div>`:'<div class="empty-time"><strong>Not assessed at this point</strong><p>No estimate or clinician assessment uses information available by this time.</p></div>';
   $('#observationCount').textContent=known.length+' results available';
   const previous=new Map();
-  const rows=p.temporal.observations.slice().sort((a,b)=>(a.takenAt??7)-(b.takenAt??7)||(a.availableAt??7)-(b.availableAt??7));
+  const rows=p.temporal.observations.filter(o=>v.at>=6 || (!o.retraction && !(o.fromNote && o.timeStated===false) && Number.isFinite(o.takenAt) && o.takenAt<=v.at)).sort((a,b)=>(a.takenAt??7)-(b.takenAt??7)||(a.availableAt??7)-(b.availableAt??7));
   const changes=observationChanges(p,v.at);
-  /* One block per point in time, newest first, so results that share a time sit together instead of stacking as separate rows. */
-  const groups=new Map();
-  rows.forEach(o=>{const key=o.availableAt===null?'pending':o.availableAt>v.at?'later':String(o.availableAt);if(!groups.has(key))groups.set(key,[]);groups.get(key).push(o);});
-  const order=[...groups.keys()].sort((a,b)=>(a==='pending'?99:a==='later'?98:Number(a))<(b==='pending'?99:b==='later'?98:Number(b))?1:-1);
-  $('#observationsTable').innerHTML=rows.length?order.map(key=>{const list=groups.get(key),title=key==='pending'?'Ordered · no result yet':key==='later'?'Not yet available at this point':Number(key)===0?'At presentation':hourLabel(Number(key));return `<div class="time-group ${key==='later'||key==='pending'?'muted-group':''}"><div class="time-group-head"><strong>${title}</strong><span>${list.length} ${list.length===1?'result':'results'}</span></div><div class="time-group-items">${list.map(o=>{const visible=observationState(o,v.at)==='Available',c=changes.find(x=>x.observation.id===o.id)?.comparison;return `<div class="time-item"><span class="time-item-name">${escapeHtml(o.test)}</span><strong>${visible?observedValue(o):'—'}</strong><span class="time-item-change">${visible&&c?escapeHtml(c.message):''}${o.fromNote&&!o.timeStated?'<em>time not stated in the note</em>':''}</span>${o.kind!=='Imaging order'?`<button class="text-button" data-result-id="${escapeHtml(o.id)}">${visible?'Edit':'Add result'}</button>`:'<span></span>'}</div>`;}).join('')}</div></div>`;}).join(''):'<div class="empty-time"><strong>No tests recorded yet</strong><p>Add a test, pending order, or available result to start the timeline.</p></div>';
+  $('#observationsTable').innerHTML=rows.length?`<div class="table-wrap"><table class="time-table"><thead><tr><th>Test / observation</th><th>Taken</th><th>Available</th><th>Result at this point</th><th>Change</th><th>Status</th></tr></thead><tbody>${rows.map(o=>{const state=observationState(o,v.at),visible=state==='Available',withdrawn=state==='Withdrawn';const c=changes.find(x=>x.observation.id===o.id)?.comparison;return `<tr><td><strong>${escapeHtml(o.test)}</strong><small>${escapeHtml(o.kind)} · ${observationOrigin(o)}</small></td><td>${hourLabel(o.takenAt)}</td><td>${v.at<6 && o.availableAt>v.at?'Pending':hourLabel(o.availableAt)}</td><td class="time-result">${visible||withdrawn?observedValue(o):'—'}</td><td>${withdrawn?escapeHtml(o.retraction.reason):visible?c?escapeHtml(c.message):'First available result':'—'}</td><td><span class="test-status ${visible?'available':'pending'}">${state}</span>${o.kind!=='Imaging order'&&!withdrawn?`<button class="text-button enter-result" data-result-id="${escapeHtml(o.id)}">${visible?'Edit':'Add / correct result'}</button>`:''}</td></tr>`;}).join('')}</tbody></table></div>`:'<div class="empty-time"><strong>No tests recorded yet</strong><p>Add a test, pending order, or available result to start the timeline.</p></div>';
   document.querySelectorAll('[data-result-id]').forEach(b=>b.onclick=()=>openTemporalEntry(p,'observation',b.dataset.resultId));
   paintResultTrend(p);paintNumericalChanges(p);paintAssessmentHistory(p);
 }
 function paintResultTrend(p) {
-  const v=temporalView(p),results=availableObservations(p,v.at).filter(o=>testKey(o)===v.test&&typeof o.value==='number').sort((a,b)=>(a.takenAt??a.availableAt)-(b.takenAt??b.availableAt)||a.availableAt-b.availableAt);
+  const v=temporalView(p),results=displayObservations(p,v.at).filter(o=>testKey(o)===v.test&&typeof o.value==='number').sort((a,b)=>(a.takenAt??a.availableAt)-(b.takenAt??b.availableAt)||a.availableAt-b.availableAt);
   if(!results.length){$('#resultTrend').innerHTML='<div class="empty-time"><strong>No numerical result available yet</strong><p>Move forward in time or choose another test.</p></div>';return;}
   const latest=results.at(-1),unit=latest.unit,sameUnit=results.filter(o=>o.unit===unit);
   const values=sameUnit.map(o=>o.value),lo=Math.min(...values),hi=Math.max(...values),pad=Math.max((hi-lo)*.2,Math.abs(hi)*.05,1),min=lo-pad,max=hi+pad;
@@ -144,7 +149,7 @@ function paintNumericalChanges(p) {
 function assessmentBadge(a){const category=assessmentCategory(a);return a.origin==='model'?`<span class="badge ${category==='unassessed'?'neutral':category}">${pct(a.probability)}${category==='unassessed'?'':' · '+likelihoodLabels[category]}</span>`:`<span class="badge ${category}">${likelihoodLabels[category]}</span>`;}
 function paintAssessmentHistory(p) {
   const at=temporalView(p).at,list=p.temporal.assessments.filter(a=>a.at<=at&&(a.origin!=='model'||workspaceModelStatus==='ready')).slice().sort((a,b)=>a.at-b.at||(a.sequence||0)-(b.sequence||0));
-  $('#assessmentHistory').innerHTML=list.length?list.slice().reverse().map(a=>{const previous=a.origin==='model'?list.filter(b=>b.origin==='model'&&b.at<a.at).at(-1):null;return `<article class="assessment-change"><div class="assessment-change-top"><strong>${hourLabel(a.at)}</strong><span class="origin-label">${assessmentOrigin(a)}</span></div><div class="category-transition">${previous?assessmentBadge(previous)+'<span aria-hidden="true">→</span>':''}${assessmentBadge(a)}</div><p>${escapeHtml(a.reason)}</p></article>`;}).join(''):'<p class="tool-hint">Nothing by this time. Model estimates appear once the chart is confirmed; clinicians can also record their own assessment.</p>';
+  $('#assessmentHistory').innerHTML=list.length?list.map(a=>{const previous=a.origin==='model'?list.filter(b=>b.origin==='model'&&b.at<a.at).at(-1):null;return `<article class="assessment-change"><div class="assessment-change-top"><strong>${hourLabel(a.at)}</strong><span class="origin-label">${assessmentOrigin(a)}</span></div>${hasWithdrawnEvidence(p,a)?'<p class="time-alert">Historical assessment awaiting review after a supporting observation was withdrawn.</p>':''}<div class="category-transition">${previous?assessmentBadge(previous)+'<span aria-hidden="true">→</span>':''}${assessmentBadge(a)}</div><p>${escapeHtml(a.reason)}</p></article>`;}).join(''):'<p class="tool-hint">Nothing by this time. Model estimates appear once the chart is confirmed; clinicians can also record their own assessment.</p>';
 }
 function openTemporalEntry(p,mode,observationId=null) {
   const existing=p.temporal.observations.find(o=>o.id===observationId),at=temporalView(p).at;

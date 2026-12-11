@@ -61,7 +61,7 @@ test('review is read-only; one Apply atomically changes the revision and marks d
   assert.equal(h.current().facts[0].value, 'pre-existing');
   assert.equal(h.current().source_events[0].operations[0].before.source_text, before.source_text);
   assert.equal(h.current().prediction.status, 'stale');
-  assert.equal(h.current().assessment.status, 'stale');
+  assert.equal(h.current().assessment.status, 'awaiting_review');
 });
 
 test('a mismatching expected value rejects the whole proposal', () => {
@@ -144,11 +144,11 @@ test('discarding a proposal request fences its late response and Apply', async (
 
 test('only the latest analysis for the confirmed revision may install prediction or draft', async () => {
   let snapshot = seedCase(), sequence = 0;
-  const responses = [];
+  const responses = [], assessments = [];
   const refresh = createVoiceRefresh({
     readCase: () => snapshot,
     installDerived: (_state, patch) => { snapshot = {...snapshot, ...patch}; },
-    assess: async ({identity}) => identity.analysis_run_id,
+    assess: ({identity}) => new Promise(resolve => assessments.push({identity, resolve})),
     id: () => 'run-' + sequence++,
     client: {predict(body) {
       return new Promise(resolve => responses.push({body, resolve}));
@@ -158,21 +158,26 @@ test('only the latest analysis for the confirmed revision may install prediction
   snapshot = {...snapshot, revision: 5};
   const current = refresh.refresh(snapshot);
   responses[1].resolve({...responses[1].body, status: 'ready', fingerprint: 'current'});
+  assessments[1].resolve({...assessments[1].identity, status: 'ready', items: []});
   await current;
   responses[0].resolve({...responses[0].body, status: 'ready', fingerprint: 'outdated'});
+  assessments[0].resolve({...assessments[0].identity, status: 'ready', items: [{title: 'Old assessment'}]});
   await old;
   assert.equal(snapshot.prediction.fingerprint, 'current');
-  assert.equal(snapshot.assessment.result, 'run-1');
+  assert.equal(snapshot.assessment.result.analysis_run_id, 'run-1');
+  assert.deepEqual(snapshot.assessment.items, []);
   assert.equal(snapshot.revision, 5);
 });
 
 test('cancelling a refresh keeps confirmed facts and leaves an explicit retry state', async () => {
-  let snapshot = seedCase(), respond;
+  let snapshot = seedCase(), respond, respondAssessment;
   const refresh = createVoiceRefresh({
     readCase: () => snapshot,
     installDerived: (_previous, patch) => { snapshot = {...snapshot, ...patch}; },
     id: () => 'run',
-    assess: async () => assert.fail('Cancelled result started an assessment'),
+    assess: ({identity}) => new Promise(resolve => {
+      respondAssessment = () => resolve({...identity, status: 'ready', items: []});
+    }),
     client: {predict(body) {
       return new Promise(resolve => { respond = () => resolve({...body, status: 'ready'}); });
     }},
@@ -180,6 +185,7 @@ test('cancelling a refresh keeps confirmed facts and leaves an explicit retry st
   const request = refresh.refresh(snapshot);
   refresh.cancel(snapshot.id);
   respond();
+  respondAssessment();
   await request;
   assert.equal(snapshot.prediction.status, 'cancelled');
   assert.equal(snapshot.assessment.retryable, true);

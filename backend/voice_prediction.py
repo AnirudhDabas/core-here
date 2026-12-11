@@ -7,10 +7,10 @@ import re
 from threading import Lock
 
 from backend import model
-from backend.mapping import facts_to_input
+from backend.mapping import COMORBIDITY_PATTERNS, ECG_FLAGS, PRIOR_IHD, SYMPTOM_FLAGS, facts_to_input
 from backend.schemas import ClinicalInput, PredictResponse
 from backend.voice_provider import voice_error
-from backend.voice_schemas import CasePredictionRequest, CasePredictionResponse
+from backend.voice_schemas import CasePredictionRequest, CasePredictionResponse, ConfirmedTroponin
 from backend.voice_updates import _event_time, _HISTORICAL, _NUMBER
 
 WINDOW_HOURS = 6
@@ -23,7 +23,7 @@ def _fingerprint(value) -> str:
     return sha256(json.dumps(value, allow_nan=False, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
 
-def confirmed_input(body: CasePredictionRequest) -> ClinicalInput:
+def confirmed_observations(body: CasePredictionRequest) -> list[ConfirmedTroponin]:
     facts = {fact.id: fact for fact in body.facts}
     observations = body.observations
     if (len(facts) != len(body.facts) or len({o.id for o in observations}) != len(observations) or
@@ -41,14 +41,45 @@ def confirmed_input(body: CasePredictionRequest) -> ClinicalInput:
         ):
             raise voice_error(422, "invalid_observation", "A troponin observation conflicts with its confirmed fact.",
                               body.analysis_run_id)
-    eligible = sorted(
-        (o for o in observations if o.taken_at is not None and o.available_at is not None
-         and o.taken_at <= WINDOW_HOURS and o.available_at <= WINDOW_HOURS),
-        key=lambda o: (o.taken_at, o.available_at, o.id),
+    return sorted(
+        observations,
+        key=lambda o: (o.taken_at is None, o.taken_at or 0, o.available_at is None, o.available_at or 0, o.id),
     )
 
+
+def update_reviewed_input(reviewed: ClinicalInput, mapped: ClinicalInput, fields: set[str]) -> ClinicalInput:
+    """Keep reviewed table, note and chart inputs unless the physician edited that finding."""
+    updates = {}
+    for field, key in (("age", "age"), ("sex", "sex"), ("respiratory_rate", "resp_rate_first")):
+        if field in fields:
+            updates[key] = getattr(mapped, key)
+    if any(PRIOR_IHD.search(field) for field in fields):
+        updates["prior_ischemic_heart_disease"] = mapped.prior_ischemic_heart_disease
+    changed_conditions = {category for pattern, category in COMORBIDITY_PATTERNS
+                          if any(re.search(pattern, field) for field in fields)}
+    if changed_conditions:
+        updates["comorbidities"] = ([c for c in reviewed.comorbidities if c not in changed_conditions] +
+                                    [c for c in mapped.comorbidities if c in changed_conditions])
+    symptoms = {flag: getattr(mapped.symptoms, flag) for field, flag in SYMPTOM_FLAGS.items() if field in fields}
+    if any(re.search(r"cough|fever|chill", field) for field in fields):
+        symptoms["cough_or_fever"] = mapped.symptoms.cough_or_fever
+    if symptoms:
+        updates["symptoms"] = reviewed.symptoms.model_copy(update=symptoms)
+    if mapped.ecg and any(f.startswith("ecg_") and f != "ecg_change_chronicity" for f in fields):
+        ecg_flags = {flag: getattr(mapped.ecg, flag) for field, flag in ECG_FLAGS.items() if field in fields}
+        updates["ecg"] = reviewed.ecg.model_copy(update=ecg_flags) if reviewed.ecg else mapped.ecg
+    return reviewed.model_copy(update=updates)
+
+
+def confirmed_input(body: CasePredictionRequest) -> ClinicalInput:
+    observations = confirmed_observations(body)
+    eligible = [
+        o for o in observations if o.taken_at is not None and o.available_at is not None
+        and o.taken_at <= WINDOW_HOURS and o.available_at <= WINDOW_HOURS
+    ]
+
     current_facts = []
-    for fact in facts.values():
+    for fact in body.facts:
         if fact.field == "troponin":
             continue
         if fact.field.startswith("ecg_") or fact.field == "respiratory_rate":
@@ -61,6 +92,10 @@ def confirmed_input(body: CasePredictionRequest) -> ClinicalInput:
     except ValueError:
         raise voice_error(422, "invalid_model_input", "Confirmed facts could not be mapped to the model.",
                           body.analysis_run_id) from None
+    if body.reviewed_input is not None:
+        edited = set(body.edited_fact_ids)
+        fields = {f.field for f in current_facts if f.id in edited}
+        mapped = update_reviewed_input(body.reviewed_input, mapped, fields)
     overrides = body.model_overrides
     updates = {name: getattr(overrides, name) for name in overrides.model_fields_set
                if name != "troponin_ng_l"} if overrides else {}

@@ -32,7 +32,7 @@ def load_api_key() -> str:
     for var in KEY_VARS:
         if os.environ.get(var):
             return os.environ[var]
-    dotenv = _read_dotenv(REPO_ROOT / ".env")
+    dotenv = _read_dotenv(Path(os.environ.get("CLINICAL_ENV_FILE", REPO_ROOT / ".env")))
     for var in KEY_VARS:
         if dotenv.get(var):
             return dotenv[var]

@@ -3,8 +3,9 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>bettER · MI decision support</title>
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='1' y='1' width='30' height='30' rx='8' fill='%230B6E79'/%3E%3Cpath d='M4 18h5l2-3 2.3 6.5L16.5 9l2.4 9.5L21 16l2.5 3.5L28 11' fill='none' stroke='white' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+<link rel="icon" type="image/svg+xml" href="dil-heart.svg">
+<link rel="stylesheet" href="brand.css">
+<title>Dil · MI decision support</title>
 <style>
   :root{
     --ink:#101828; --ink-2:#344054; --muted:#667085; --line:#D0D5DD; --line-2:#EAECF0;
@@ -256,6 +257,7 @@
   .chip2.ok{color:var(--low);background:var(--low-tint);border-color:#ABEFC6} .chip2.ok .i{color:var(--low)}
   .bn-right{text-align:right;font-size:13px;line-height:1.3} .bn-right .sub{display:block}
   /* risk card accent */
+  #riskCard [hidden]{display:none!important}
   #riskCard{border-left:5px solid var(--line);position:relative}
   #riskCard[data-band="high"]{border-left-color:var(--high)}
   #riskCard[data-band="mid"]{border-left-color:#F79009}
@@ -356,11 +358,10 @@
   .tip span{color:#D0D5DD;font-size:12px}
   .prob-wrap:hover .tip,.prob-wrap:focus-visible .tip,.prob-wrap:focus .tip{opacity:1;visibility:visible;transform:none}
 
-  /* bettER brand */
+  /* Dil brand */
   .logo{gap:10px}
-  .logo .mark{width:30px;height:30px;flex:none}
+  .logo .dil-heart{width:30px;height:30px}
   .wm{font-size:21px;font-weight:800;letter-spacing:-.6px;color:var(--ink);line-height:1}
-  .wm b{color:#B42318;font-weight:800;letter-spacing:-.3px}
   .p-meta{font-size:15px;color:var(--muted);margin:-8px 0 16px}
   [hidden]{display:none!important}
 </style>
@@ -418,9 +419,9 @@
 </defs></svg>
 
 <header class="top">
-  <div class="logo" role="img" aria-label="bettER">
-    <svg class="mark" viewBox="0 0 32 32" aria-hidden="true"><rect x="1" y="1" width="30" height="30" rx="8" fill="#0B6E79"/><path d="M4 18h5l2-3 2.3 6.5L16.5 9l2.4 9.5L21 16l2.5 3.5L28 11" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
-    <span class="wm">bett<b>ER</b></span>
+  <div class="logo" role="img" aria-label="Dil">
+    <img class="dil-heart" src="dil-heart.svg" width="32" height="32" alt="">
+    <span class="wm">Dil</span>
   </div>
   <div class="seg" role="group" aria-label="Choose view">
     <button id="vPhys" aria-pressed="true"><span class="i" data-i="steth"></span>Physician</button>
@@ -469,10 +470,10 @@
           <section class="card" id="riskCard" aria-labelledby="riskH">
             <h2 id="riskH"><span class="hi"><span class="i" data-i="gauge"></span></span>Probability of acute MI <span class="whatif-tag" id="whatifTag">What-if</span> <span class="tag warn" id="srcTag" title="">Connecting…</span></h2>
             <div class="risk-top">
-              <div class="prob-wrap" tabindex="0" aria-describedby="probTip"><div class="prob" id="prob">79%</div><span class="i prob-info" data-i="info"></span><div class="tip" role="tooltip" id="probTip"></div></div>
+              <div class="prob-wrap" tabindex="0" aria-describedby="probTip"><div class="prob" id="prob">—</div><span class="i prob-info" data-i="info"></span><div class="tip" role="tooltip" id="probTip"></div></div>
               <div>
-                <div class="band high" id="band"><span aria-hidden="true"></span><span id="bandText">High · rule-in zone</span></div>
-                <div class="range" id="range">90% range 72–85%</div>
+                <div class="band high" id="band"><span aria-hidden="true"></span><span id="bandText">Checking model</span></div>
+                <div class="range" id="range"></div>
               </div>
             </div>
             <div class="scale" aria-hidden="true">
@@ -508,7 +509,7 @@
             <div class="sug">
               <input type="checkbox" id="s2" aria-labelledby="s2t"><span class="si" aria-hidden="true"><span class="i" data-i="doc"></span></span>
               <div><div class="t" id="s2t">Cardiology consult: possible NSTEMI pathway</div>
-                <div class="why">No ST elevation; T-wave inversion with Q waves; high model probability. Atypical presentation (no chest pain, diabetes).</div>
+                <div class="why">No ST elevation; T-wave inversion with Q waves. Atypical presentation (no chest pain, diabetes).</div>
                 <span class="cite" title="2019 CCS/CAIC STEMI focused update (excludes STEMI pathway)"><span class="i" data-i="book"></span>CCS/CAIC 2019</span><span class="cite" title="Model output"><span class="i" data-i="chip"></span>Model</span></div>
               <span class="pri now"><span class="i" data-i="clock"></span>Now</span>
             </div>
@@ -825,12 +826,6 @@ He <mark class="neg">denies fever, cough, orthopnea, leg swelling</mark>, or rec
     return r.json();
   }
 
-  // ---- local estimate, shown only while the backend or the model file is unavailable ----
-  const sig = z => 1 / (1 + Math.exp(-z));
-  function score(peakTrop, rising){
-    const z = -3.675 + 2.2 * Math.log10(Math.max(peakTrop, 0.1)) + (rising ? 0.35 : 0);
-    return { p: sig(z), lo: sig(z - 0.35), hi: sig(z + 0.32) };
-  }
   // base = the /predict body without troponin (ClinicalInput in backend/schemas.py). Replaced by /extract.
   const state = { trop0: 185, trop3: null, whatIf: null, base: {
     age: 64, sex: "M",
@@ -891,32 +886,31 @@ He <mark class="neg">denies fever, cough, orthopnea, leg swelling</mark>, or rec
     });
   }
 
-  function drivers(peak, rising){
-    const t = Math.log10(Math.max(peak,0.1));
-    return [
-      {src: state.trop3 ? "src-trop3" : "src-trop0", icon:"drop",name:"hs-Troponin I", val: state.trop3 ? `185 → ${state.trop3} ng/L (+${state.trop3-185}, ×${(state.trop3/185).toFixed(2)})` : `${peak} ng/L, single value`, w: 0.55 + 0.25*(t-1.5), up:true},
-      {src:"src-ecg",icon:"wave",name:"ECG: T-wave inversion + Q waves", val:"no ST elevation", w:0.42, up:true},
-      {src:"src-pmh",icon:"clip",name:"Diabetes, CKD G3b, PAD", val:"3 of 8 recorded conditions", w:0.30, up:true},
-      {src:"src-sym",icon:"wind",name:"Symptoms in note", val:"dyspnea, diaphoresis, nausea; no chest pain", w:0.18, up:true},
-      {src:"src-temp",icon:"thermo",name:"Temperature, WBC", val:"36.5 °C · 10.8", w:0.10, up:false}
-    ];
-  }
-
   function render(){
-    const peak = state.whatIf ?? Math.max(state.trop0, state.trop3 ?? 0);
-    const rising = state.whatIf == null && state.trop3 && state.trop3 > state.trop0;
     const input = caseInput(), key = JSON.stringify(input);
     if (live.key !== key) requestPrediction(input, key);            // re-renders when the answer arrives
     const real = live.key === key && live.status === "ready" ? live.resp : null;
     const pct = x => Math.round(x*100);
-    const r = real ? { p: real.probability, lo: real.probability, hi: real.probability } : score(peak, rising);
-    const tag = $("#srcTag"), waiting = live.key !== key || live.status === "connecting";
-    tag.className = "tag " + (real ? "model" : "warn");
-    tag.textContent = real ? "Live model" : waiting ? "Connecting…" : live.status === "pending" ? "Illustrative · model file not loaded" : "Illustrative · backend offline";
-    tag.title = real ? `Scored by ${API}/predict using ${real.model.source}` : `Not from the trained model. Backend: ${API}`;
-    if (real && real.model.training.oof_auroc) { $("#mAuroc").textContent = real.model.training.oof_auroc; $("#mBrier").textContent = real.model.training.oof_brier; }
+    const mock = real?.model?.kind === "mock";
+    const tag = $("#srcTag");
+    tag.textContent = mock ? "Illustrative prediction" : real ? "Live model" : "Prediction unavailable";
+    tag.className = "tag " + (real && !mock ? "model" : "warn");
+    $("#riskCard .meta").hidden = !real || mock;
+    $("#riskCard .scale").hidden = !real || mock;
+    $("#band").hidden = !real || mock;
+    if (!real) {
+      $("#prob").textContent = "—";
+      $("#range").textContent = "Prediction unavailable";
+      $("#drivers").replaceChildren();
+      $("#probTip").textContent = "";
+      renderTimeline("Prediction unavailable");
+      return;
+    }
+    const r = {p:real.probability, lo:real.interval?.low ?? real.probability, hi:real.interval?.high ?? real.probability};
+    $("#mAuroc").textContent = real.model.training.oof_auroc ?? "—";
+    $("#mBrier").textContent = real.model.training.oof_brier ?? "—";
     $("#prob").textContent = pct(r.p) + "%";
-    $("#range").textContent = real ? (real.prevalence ? `Average ED patient: ${(real.prevalence*100).toFixed(1)}%` : "Model estimate") : `90% range ${pct(r.lo)}–${pct(r.hi)}%`;
+    $("#range").textContent = mock ? "Development model" : (real.prevalence ? `Average ED patient: ${(real.prevalence*100).toFixed(1)}%` : "Model estimate");
     $("#pin").style.left = (r.p*100) + "%";
     $("#ci").style.left = (r.lo*100) + "%"; $("#ci").style.width = ((r.hi-r.lo)*100) + "%";
     const band = $("#band");
@@ -924,7 +918,7 @@ He <mark class="neg">denies fever, cough, orthopnea, leg swelling</mark>, or rec
     band.firstElementChild.innerHTML = ic(r.p >= RULE_IN ? "up" : r.p < RULE_OUT ? "down" : "alert");
     $("#bandText").textContent = r.p >= RULE_IN ? "High · rule-in zone" : r.p < RULE_OUT ? "Low · rule-out zone" : "Intermediate · observe";
     $("#whatifTag").style.display = state.whatIf == null ? "none" : "inline-block";
-    $("#drivers").innerHTML = (real ? liveDrivers(real) : drivers(peak, rising)).map(d => `
+    $("#drivers").innerHTML = liveDrivers(real).map(d => `
 
       <div class="drv ${d.up?'up':'down'}" ${d.src ? `data-src="${d.src}"` : ""} tabindex="0" role="button" title="Show in admission note">
         <span class="di" aria-hidden="true">${ic(d.icon)}</span>
@@ -933,10 +927,10 @@ He <mark class="neg">denies fever, cough, orthopnea, leg swelling</mark>, or rec
         <span class="val"><span class="dir">${d.up?ic('up')+' raises':ic('down')+' lowers'}</span> · ${d.val}</span>
       </div>`).join("");
     $("#mostChange").textContent = state.trop3 ? "nothing pending; estimate is stable" : "repeat hs-troponin (pending)";
-    $("#riskCard").dataset.band = r.p >= RULE_IN ? "high" : r.p < RULE_OUT ? "low" : "mid";
+    $("#riskCard").dataset.band = mock ? "" : r.p >= RULE_IN ? "high" : r.p < RULE_OUT ? "low" : "mid";
     const n = Math.round(r.p * 100);
-    $("#probTip").innerHTML = `<b>About ${n} in 100</b> patients with findings like these would have an acute MI.<br><span>${real ? "Estimate from the trained model" + (real.imputed.length ? " · typical values used for: " + real.imputed.join(", ") : "") : "Illustrative estimate, not from the trained model"}</span>`;
-    renderTimeline(pct(r.p));
+    $("#probTip").textContent = mock ? "Illustrative prediction from the development model." : `Estimate from ${real.model.source}.`;
+    renderTimeline(`${mock ? "Illustrative prediction" : "MI probability"} · ${n}%`);
   }
 
   // ---- care timeline: what has been done, what is pending, what is suggested ----
@@ -950,7 +944,7 @@ He <mark class="neg">denies fever, cough, orthopnea, leg swelling</mark>, or rec
       state.trop3
         ? {st:"done", tm:"3:00", tt:"Repeat troponin", td:`${state.trop3} ng/L · rising (+${state.trop3-185})`, icon:"drop", src:"src-trop3"}
         : {st:"pending", tm:"3:00", tt:"Repeat troponin", td:"Drawn, result pending", icon:"clock", src:"src-trop3"},
-      {st:"now", tm:"3:10", tt:"bettER estimate", td:`${p}% probability of acute MI`, icon:"gauge", src:null},
+      {st:"now", tm:"3:10", tt:"Dil estimate", td:p, icon:"gauge", src:null},
       {st:"next", tm:"Next", tt:"Suggested", td:"Repeat ECG · cardiology consult · echo", icon:"clip", src:null},
     ];
     $("#timeline").innerHTML = steps.map(x => `

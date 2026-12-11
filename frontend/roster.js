@@ -334,7 +334,7 @@ async function pullAllCharts() {
    The backend only sees this snapshot of what the board shows now; probabilities come from the trained model. */
 function boardSnapshot() {
   return patients.map(p => {
-    const h = elapsedHours(p), a = visibleAssessment(p, h), r = repeatStatus(p, h), f = rosterFlag(p, h), na = nextAction(p, h);
+    const h = elapsedHours(p), a = p.prediction?.model?.kind === 'mock' ? null : visibleAssessment(p, h), r = repeatStatus(p, h), f = rosterFlag(p, h), na = nextAction(p, h);
     const cat = a ? assessmentCategory(a) : null;
     const prev = p.seen?.probability ?? null;
     return {
@@ -347,7 +347,7 @@ function boardSnapshot() {
       troponins: visibleTroponins(p, h).map(o => ({value: o.value, hours: o.takenAt ?? o.availableAt ?? null})),
       repeat_troponin: {state: r.state || 'unknown', due_in_min: r.dueIn === undefined ? null : Math.round(r.dueIn * 60), estimate: !!r.estimate},
       ecg: p.input ? (p.input.ecg || null) : null, symptoms: p.input?.symptoms || null, comorbidities: p.input?.comorbidities || [],
-      top_drivers: p.prediction?.contributions ? groupedDrivers(p.prediction).slice(0, 3).map(d => d.label + (d.log_odds > 0 ? ' raises the estimate' : ' lowers the estimate')) : [],
+      top_drivers: p.prediction?.model?.kind !== 'mock' && p.prediction?.contributions ? groupedDrivers(p.prediction).slice(0, 3).map(d => d.label + (d.log_odds > 0 ? ' raises the estimate' : ' lowers the estimate')) : [],
       flag: f?.text || null, next_action: na.label, next_action_urgency: na.urgency,
       care_status: careStatusInfo(careStatus(p, h).id)[1], care_status_set_by_team: !!p.careStatus?.id,
     };
@@ -548,7 +548,7 @@ function insightMarkup(p) {
   const propHtml = !prop ? '' : prop.state === 'pending'
     ? `<span class="insight-prop" data-stop><span>Suggests <b>${escapeHtml(prop.status)}</b>${prop.reason ? ': ' + escapeHtml(prop.reason) : ''}</span><button class="mini-btn ok" data-insight-approve="${escapeHtml(p.id)}">Approve</button><button class="mini-btn" data-insight-dismiss="${escapeHtml(p.id)}" aria-label="Dismiss suggestion">✕</button></span>`
     : prop.state === 'approved' ? `<span class="insight-prop done">✓ ${escapeHtml(prop.status)} approved</span>` : '';
-  return `<span class="insight" title="${escapeHtml('From the board:\n' + cites)}">${i.line ? `<span class="insight-line"><b aria-hidden="true">✦</b> ${escapeHtml(i.line)}</span>` : ''}${propHtml}</span>`;
+  return `<span class="insight" title="${escapeHtml('From the board:\n' + cites)}">${i.line ? `<span class="insight-line">${escapeHtml(i.line)}</span>` : ''}${propHtml}</span>`;
 }
 function bindInsights(root, onChange = renderRows) {
   root.querySelectorAll('[data-stop]').forEach(el => el.addEventListener('click', e => e.stopPropagation()));
@@ -648,14 +648,14 @@ function stopReplay() {
 /* ===== Patient header: the facts a clinician scans first, at a readable size ===== */
 const sexLabel = x => ({M: 'Male', F: 'Female'})[x] || x || '';
 function patientFacts(p) {
-  const h = elapsedHours(p), a = latestModelAssessment(p);   // same estimate as the rest of the record
+  const h = elapsedHours(p), a = scoreIsCurrent(p) ? latestModelAssessment(p) : null;
   const who = p.input ? [p.input.age != null ? `${p.input.age} y` : null, sexLabel(p.input.sex)].filter(Boolean).join(' · ') : '';
   const left = WINDOW_HOURS - h, tone = left <= 0 ? 'late' : left <= 1 ? 'soon' : '';
   return `<div class="identity-facts">
     ${who ? `<span class="fact-chip strong">${escapeHtml(who)}</span>` : ''}
     <span class="fact-chip strong"><span class="fc-k">Bed</span>${escapeHtml(p.bed.replace(/^ED · /, ''))}</span>
     <span class="fact-chip ${tone}" id="hdrClock" title="Time since arrival in the 0 to 6 hour window">${hdrClockText(p)}</span>
-    ${a ? `<span class="fact-chip estimate"><span class="fc-k">MI estimate</span>${assessmentBadge(a)}</span>` : ''}
+    ${a ? `<span class="fact-chip estimate"><span class="fc-k">${p.prediction?.model?.kind === "mock" ? "Illustrative prediction" : "MI estimate"}</span>${assessmentBadge(a)}</span>` : ''}
     <span class="fact-chip review ${p.confirmed ? 'ok' : ''}"><span class="fc-k">Chart</span>${escapeHtml(reviewText(p).replace(/^Chart /, '').replace(/^./, c => c.toUpperCase()))}</span>
     <span class="fact-chip muted" title="Record ID">ID ${escapeHtml(p.id)}</span>
   </div>${p.reason ? `<p class="identity-concern"><span class="fc-k">Presenting</span>${escapeHtml(p.reason)}</p>` : ''}`;

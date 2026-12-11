@@ -55,6 +55,11 @@ _COMPOUND = re.compile(
     r"(?:add|change|record|show|tell|order|explain|compare)\b", re.I,
 )
 _AMBIGUOUS = re.compile(r"\b(?:change|correct|replace|update|make)\s+(?:that|it|this)(?:\s+one)?\b", re.I)
+_RETRACTION = re.compile(r"^(?:please\s+)?(?:withdraw|retract|void|remove)\b", re.I)
+
+
+def requests_retraction(text: str) -> bool:
+    return bool(_RETRACTION.search(text.strip()))
 
 
 def read_only(text: str) -> bool:
@@ -127,6 +132,8 @@ async def interpret(body: InterpretRequest, client) -> tuple[Plan, str | None, b
         if len(transcript) > 600:
             return Clarify(action="clarify", question="Submit a shorter question about one clinical issue."), None, False
         return ClinicalQuestion(action="clinical_question", question=transcript), None, False
+    if requests_retraction(transcript) and may_propose(transcript):
+        return ClinicalUpdate(action="clinical_update", exact_update_text=body.transcript), None, False
     payload = {
         "transcript": body.transcript,
         "targets": TARGETS,

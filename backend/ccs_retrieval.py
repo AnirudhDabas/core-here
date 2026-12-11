@@ -64,6 +64,11 @@ def fact_terms(facts):
     return "; ".join(f"{f.field}: {f.status} {f.value} {f.unit or ''}".strip() for f in facts)
 
 
+def is_stemi_reperfusion(passage):
+    return (passage.url.split("#")[0] == SOURCES["stemi"][1]
+            and any(term in passage.text.casefold() for term in ("reperfusion", "fibrinolysis", "primary pci")))
+
+
 def retrieve(query, top_n=5):
     from backend.evidence import rerank_model
     client = get_client()
