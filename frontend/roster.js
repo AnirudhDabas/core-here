@@ -222,3 +222,101 @@ async function pullAllCharts() {
   const failed = todo.filter(p => flowErrors.has(p.id)).length;
   toast(failed ? `${failed} chart${failed > 1 ? 's' : ''} could not be pulled. Open them to see why.` : 'Charts pulled. Confirm each one to score it.');
 }
+
+/* ===== Cohere on the board: shift handoff and "Ask the board" =====
+   The backend only sees this snapshot of what the board shows now; probabilities come from the trained model. */
+function boardSnapshot() {
+  return patients.map(p => {
+    const h = elapsedHours(p), a = visibleAssessment(p, h), r = repeatStatus(p, h), f = rosterFlag(p, h), na = nextAction(p, h);
+    const cat = a ? assessmentCategory(a) : null;
+    const prev = p.seen?.probability ?? null;
+    return {
+      id: p.id, name: p.name, bed: p.bed, concern: p.reason,
+      age: p.input?.age ?? null, sex: p.input?.sex ?? null,
+      minutes_since_arrival: h === null ? null : Math.round(h * 60),
+      chart_pulled: !!p.extraction, chart_confirmed: !!p.confirmed,
+      probability: a?.probability ?? null, previous_probability: a && prev !== null && prev !== a.probability ? prev : null,
+      times_average: a ? timesAverage(a.probability, a.prevalence) : null, category: cat && cat !== 'unassessed' ? cat : null,
+      troponins: visibleTroponins(p, h).map(o => ({value: o.value, hours: o.takenAt ?? o.availableAt ?? null})),
+      repeat_troponin: {state: r.state || 'unknown', due_in_min: r.dueIn === undefined ? null : Math.round(r.dueIn * 60), estimate: !!r.estimate},
+      ecg: p.input ? (p.input.ecg || null) : null, symptoms: p.input?.symptoms || null, comorbidities: p.input?.comorbidities || [],
+      top_drivers: p.prediction?.contributions ? groupedDrivers(p.prediction).slice(0, 3).map(d => d.label + (d.log_odds > 0 ? ' raises the estimate' : ' lowers the estimate')) : [],
+      flag: f?.text || null, next_action: na.label, next_action_urgency: na.urgency,
+    };
+  });
+}
+
+/* ---- 1. Shift handoff ---- */
+let lastHandoff = null;
+function handoffDialog() {
+  let d = document.getElementById('handoffDialog');
+  if (!d) {
+    d = document.createElement('dialog');
+    d.id = 'handoffDialog'; d.className = 'handoff-dialog'; d.setAttribute('aria-labelledby', 'handoffTitle');
+    document.body.append(d);
+    d.addEventListener('click', e => { if (e.target === d) d.close(); });
+  }
+  return d;
+}
+function handoffText(h) {
+  const sec = (t, pts) => pts.length ? `${t}\n` + pts.map(p => `- ${p.patient_name}: ${p.text}`).join('\n') + '\n' : '';
+  return `Shift handoff · ${clockLabel()}\n${h.headline}\n\n` + sec('ACT NOW', h.act_now) + sec('DUE SOON', h.due_soon) + sec('WATCH', h.watch);
+}
+function renderHandoff(state) {
+  const d = handoffDialog();
+  const head = `<div class="dialog-head"><div><p class="eyebrow">SHIFT HANDOFF · ${escapeHtml(clockLabel())}</p><h2 id="handoffTitle">Board summary</h2></div><button class="icon-button" data-close aria-label="Close">×</button></div>`;
+  if (state === 'loading') {
+    d.innerHTML = head + `<div class="handoff-loading"><span class="spinner" aria-hidden="true"></span>Cohere is reading the board and drafting the handoff…</div>`;
+  } else if (state?.error) {
+    d.innerHTML = head + `<div class="notice"><span class="notice-icon">!</span><p>${escapeHtml(state.error)}</p></div><div class="dialog-actions"><button class="button" data-regen>Try again</button></div>`;
+  } else {
+    const h = state;
+    const section = (title, cls, pts) => pts.length ? `<section class="handoff-section ${cls}"><h3>${title} <span>${pts.length}</span></h3>${pts.map(p => `
+      <article class="handoff-point"><button class="hp-name" data-open="${escapeHtml(p.patient_id)}">${escapeHtml(p.patient_name)} →</button>
+        <p>${escapeHtml(p.text)} ${p.cites.map((c, i) => `<span class="hp-cite" tabindex="0" title="${escapeHtml(p.cited_text[c] || c)}">${i + 1}</span>`).join('')}</p></article>`).join('')}</section>` : '';
+    d.innerHTML = head + `<p class="handoff-headline">${escapeHtml(h.headline)}</p>
+      ${section('Act now', 'now', h.act_now)}${section('Due soon', 'soon', h.due_soon)}${section('Watch', 'watch', h.watch)}
+      ${h.dropped.length ? `<details class="handoff-dropped"><summary>${h.dropped.length} draft line${h.dropped.length > 1 ? 's' : ''} removed by the grounding check</summary><ul>${h.dropped.map(x => `<li>${escapeHtml(x)}</li>`).join('')}</ul></details>` : ''}
+      <p class="handoff-foot">Drafted by Cohere ${escapeHtml(h.model)} from the board; each line cites the board items it uses (hover the numbers). Estimates come from the trained model. Review before use.</p>
+      <div class="dialog-actions"><button class="button" data-regen>Regenerate</button><button class="button primary" data-copy>Copy as text</button></div>`;
+  }
+  d.querySelector('[data-close]').onclick = () => d.close();
+  d.querySelectorAll('[data-open]').forEach(b => b.onclick = () => { d.close(); openPatient(b.dataset.open); });
+  d.querySelector('[data-regen]')?.addEventListener('click', generateHandoff);
+  d.querySelector('[data-copy]')?.addEventListener('click', async () => {
+    try { await navigator.clipboard.writeText(handoffText(lastHandoff)); toast('Handoff copied.'); } catch { toast('Could not copy to the clipboard.'); }
+  });
+  if (!d.open) d.showModal();
+}
+async function generateHandoff() {
+  renderHandoff('loading');
+  try {
+    lastHandoff = await api('/board/handoff', {patients: boardSnapshot(), as_of: clockLabel()});
+    renderHandoff(lastHandoff);
+  } catch (e) { renderHandoff({error: e.message}); }
+}
+
+/* ---- 2. Ask the board ---- */
+let askState = null;   // null | {question, loading} | {question, ...AskResponse} | {question, error}
+const askIds = () => (askState && askState.patient_ids?.length) ? new Set(askState.patient_ids) : null;
+async function askBoard(question) {
+  question = question.trim();
+  if (!question) return;
+  askState = {question, loading: true};
+  renderRows();
+  try { askState = {question, ...(await api('/board/ask', {patients: boardSnapshot(), question, as_of: clockLabel()}))}; }
+  catch (e) { askState = {question, error: e.message}; }
+  renderRows();
+}
+function askMarkup() {
+  if (!askState) return '';
+  const s = askState;
+  if (s.loading) return `<div class="ask-result"><span class="spinner" aria-hidden="true"></span><span>Asking Cohere: “${escapeHtml(s.question)}”…</span></div>`;
+  if (s.error) return `<div class="ask-result error"><span>“${escapeHtml(s.question)}”: ${escapeHtml(s.error)}</span><button class="text-button" data-ask-clear>Clear</button></div>`;
+  const names = s.patient_ids.map(id => patients.find(p => p.id === id)).filter(Boolean);
+  const open = s.open_patient_id && patients.find(p => p.id === s.open_patient_id);
+  return `<div class="ask-result"><div class="ask-main"><span class="ask-q">“${escapeHtml(s.question)}”</span><p>${escapeHtml(s.answer)}</p>
+      <div class="ask-chips">${names.map(p => `<button class="ask-chip" data-open-patient="${escapeHtml(p.id)}">${escapeHtml(p.name)}</button>`).join('')}${open ? `<button class="button small primary" data-open-patient="${escapeHtml(open.id)}">Open ${escapeHtml(open.name)} →</button>` : ''}</div>
+      ${(s.tool_calls?.length || s.reasoning?.length) ? `<details class="ask-trace"><summary>How it answered</summary>${s.tool_calls.map(t => `<code>${escapeHtml(t)}</code>`).join('')}${(s.reasoning || []).map(r => `<p>${escapeHtml(r)}</p>`).join('')}</details>` : ''}</div>
+    <div class="ask-side"><small>${names.length ? `Board filtered to ${names.length} patient${names.length > 1 ? 's' : ''}` : 'No patients matched'} · ${escapeHtml(s.model)}</small><button class="text-button" data-ask-clear>Clear</button></div></div>`;
+}

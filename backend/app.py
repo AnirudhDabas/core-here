@@ -15,7 +15,7 @@ from extraction.config import REPO_ROOT, has_live_access
 from extraction.extract import extract
 from extraction.update import apply_update
 
-from backend import chart, context, evidence, model, tables
+from backend import board, chart, context, evidence, model, tables
 from backend.mapping import facts_to_input
 from backend.voice import _origin as voice_origin, router as voice_router
 from backend.voice_prediction import predict_snapshot
@@ -141,6 +141,18 @@ def context_brief(body: ContextRequest):
     """Cohere drafts a cited handover brief from the context package; uncited or unsupported sentences are dropped."""
     ctx = _build_context(body)
     return _cohere(lambda: context.draft_brief(ctx))
+
+
+@app.post("/board/handoff", response_model=board.HandoffResponse, tags=["board"])
+def board_handoff(body: board.BoardRequest):
+    """Cohere drafts a cited shift handoff for the whole ED board; uncited or ungrounded points are dropped."""
+    return _cohere(lambda: board.handoff(body))
+
+
+@app.post("/board/ask", response_model=board.AskResponse, tags=["board"])
+def board_ask(body: board.AskRequest):
+    """A fast Cohere model answers a question about the board by calling filter and lookup tools over it."""
+    return _cohere(lambda: board.ask(body))
 
 
 @app.post("/voice/predict", response_model=CasePredictionResponse, tags=["voice"])
