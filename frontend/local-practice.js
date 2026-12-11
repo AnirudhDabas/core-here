@@ -1,30 +1,24 @@
 'use strict';
 /* Risk tab: contributing factors with their share, and the team's own verdict ("local practice").
 
-   Contributing factors: each input's share of the total push on the estimate (its log-odds contribution over the
-   sum of all contributions, in absolute value). It is a share of the push, not percentage points of probability:
-   a logistic model does not split a probability into additive parts.
+   Contributing factors: the same percentage-point comparison used in Model details (driverRows in pages.js):
+   the full estimate against the estimate with that input at its training mean. The differences do not add up.
 
    Local practice: the pragmatic next step the team decided for this patient, in their own words, with the care
    status it implies. Saving sets the patient's care status (so the patient list shows the label) and keeps the
    wording. Earlier verdicts, for this patient and for others, are listed so the same wording can be reused. This is
    the unit's practice, not guideline text, and it is kept in this browser only. */
 
-function factorShares(resp) {
-  const rows = groupedDrivers(resp).filter(r => r.log_odds !== 0), total = rows.reduce((s, r) => s + Math.abs(r.log_odds), 0) || 1;
-  return rows.map(r => ({...r, share: Math.abs(r.log_odds) / total}));
-}
 function factorsMarkup(p, resp) {
   if (!resp) return '';
-  const rows = factorShares(resp), shown = rows.filter(r => r.share >= .01).slice(0, 8), rest = rows.length - shown.length;
-  const max = Math.max(...shown.map(r => r.share), .0001), up = rows.filter(r => r.log_odds > 0).reduce((s, r) => s + r.share, 0);
+  const rows = groupedDrivers(resp).map(r => ({...r, points: driverComparison(resp.probability, r.log_odds, resp.linear_predictor)?.points}))
+    .filter(r => Number.isFinite(r.points)).sort((a, b) => Math.abs(b.points) - Math.abs(a.points));
+  const shown = rows.filter(r => Math.abs(r.points) >= .05).slice(0, 8), rest = rows.length - shown.length;
   const imputed = (resp.imputed || []).map(f => FEATURE_LABELS[f] || f);
   return `<section class="factor-sheet" aria-label="Contributing factors"><header><div><small class="micro">Why this estimate</small><h3>Contributing factors</h3></div>
-    <p>${Math.round(up * 100)}% of the push raises the estimate, ${Math.round((1 - up) * 100)}% lowers it.</p></header>
-    <ol class="factor-list">${shown.map(r => `<li class="${r.log_odds > 0 ? 'up' : 'down'}"><span class="factor-name">${escapeHtml(r.label)}${r.imputed ? ' <small>not known · typical value used</small>' : ''}</span>
-      <span class="factor-bar" aria-hidden="true"><i style="width:${Math.max(3, r.share / max * 100)}%"></i></span>
-      <b>${r.share < .01 ? '<1' : Math.round(r.share * 100)}%</b><em>${r.log_odds > 0 ? 'raises' : 'lowers'}</em></li>`).join('')}</ol>
-    <p class="factor-note">Each percentage is that input’s share of the total push on the estimate, compared with a typical patient in the training data. It is not percentage points of probability.${rest > 0 ? ` ${rest} smaller input${rest > 1 ? 's' : ''} not shown.` : ''}${imputed.length ? ` Not known, so the typical value was used: ${escapeHtml(imputed.join(', '))}.` : ''}</p></section>`;
+    <p>Full model estimate ${(resp.probability * 100).toFixed(1)}%. Largest differences first.</p></header>
+    <div class="factor-rows">${driverRows(resp, shown)}</div>
+    <p class="factor-note">${driverMethod} Troponin terms are compared together.${rest > 0 ? ` ${rest} smaller input${rest > 1 ? 's' : ''} not shown.` : ''}${imputed.length ? ` Not known, so the typical value was used: ${escapeHtml(imputed.join(', '))}.` : ''}</p></section>`;
 }
 
 const practiceKey = 'dil-local-practice-v1';

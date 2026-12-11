@@ -140,7 +140,6 @@ function focusVoiceTarget(target) {
   const destination = {troponin_trend:'overtime', ecg_evidence:'chart', risk_summary:'summary',
     guideline_sources:'assessment', overview:'summary'}[target];
   if (!destination) return;
-  if (voiceWorkspace) voiceWorkspace.open = false;
   if (target === 'troponin_trend') {
     const row = p.temporal.observations.find(item => !item.retraction && /troponin/i.test(item.test));
     if (row) {
@@ -216,7 +215,7 @@ function askWorkspaceQuestion(p, text) {
   workspace.question = {text, revision:p.revision};
   workspace.open = true;
   syncWorkspaceVoice(p);
-  workspace.node.scrollIntoView({block:'start'});
+  if (!matchMedia('(min-width: 900px)').matches) workspace.node.scrollIntoView({block:'nearest'});
 }
 function deliverWorkspaceQuestion(workspace) {
   const question = workspace.question;
@@ -237,11 +236,16 @@ function syncWorkspaceVoice(p) {
   if (voiceWorkspace?.patient !== p) {
     if (voiceWorkspace) voiceRefresh?.cancel(voiceWorkspace.patient.id);
     voiceWorkspace?.panel?.destroy();
-    voiceWorkspace = p ? {patient: p, node: document.createElement('div'), open: activeTab === 'scribe'} : null;
+    const open = activeTab === 'scribe' || (activeTab === 'summary' && globalThis.matchMedia?.('(min-width: 1050px)').matches);
+    voiceWorkspace = p ? {patient: p, node: document.createElement('div'), open: Boolean(open)} : null;
     if (voiceWorkspace) voiceWorkspace.node.id = 'physicianVoice';
   }
   if (!voiceWorkspace) return;
   const workspace = voiceWorkspace;
+  if (workspace.revision !== p.revision) {
+    if (workspace.exchanges) workspace.exchanges.length = 0;
+    workspace.revision = p.revision;
+  }
   if (activeTab === 'scribe' && workspace.lastTab !== 'scribe') workspace.open = true;
   workspace.lastTab = activeTab;
   const buttons = [$('#openPhysicianVoice'), persistentButton].filter(Boolean);
@@ -255,7 +259,7 @@ function syncWorkspaceVoice(p) {
     }
     syncWorkspaceVoice(p);
     if (workspace.open) {
-      workspace.node.scrollIntoView({block: 'start'});
+
       workspace.panel?.focusRecord?.();
     } else {
       $('#openPhysicianVoice')?.focus({preventScroll:true});
@@ -279,6 +283,7 @@ function syncWorkspaceVoice(p) {
   void loadVoiceWorkspace().then(panel => {
     if (voiceWorkspace !== workspace || !workspace.open) return;
     workspace.panel = panel.mountVoicePanel(workspace.node, {
+      exchanges: workspace.exchanges ??= [],
       comparison: revision => current()===p && p.revision===revision ? revisionComparison(p) : '',
       readCase: () => confirmedVoiceSnapshot(current()), commitCase: commitWorkspaceVoice,
       actions: {

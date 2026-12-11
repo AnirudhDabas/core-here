@@ -18,10 +18,10 @@ function renderInstrument(p) {
   const options = patients.map(item=>`<option value="${escapeHtml(item.id)}" ${item===p?'selected':''}>${escapeHtml(item.name)}</option>`).join('');
   $('#main').innerHTML = `<aside class="workspace-rail"><div class="rail-brand" role="img" aria-label="Dil-agent"><img class="dil-heart" src="dil-heart.svg" width="32" height="32" alt=""><strong>Dil-agent</strong></div>
   <nav class="tabs" aria-label="Case views">${tabs}</nav><button class="rail-tools" id="caseList"><span aria-hidden="true">☷</span> My patients</button></aside>
-  <div class="case-desk"><header class="desk-bar"><div class="view-switch"><details><summary aria-label="Choose workspace"><b class="desktop-crumb">Physician workspace</b><b class="mobile-crumb"><img class="dil-heart" src="dil-heart.svg" width="32" height="32" alt="">Dil-agent</b> <span aria-hidden="true">⌄</span></summary><nav aria-label="Workspaces"><a id="mobilePatientList" href="#main">My patients</a><a href="care.html?view=patient&amp;case=${encodeURIComponent(p.id)}" target="_blank" rel="noopener">Patient view ↗</a><a href="care.html?view=nurse&amp;case=${encodeURIComponent(p.id)}" target="_blank" rel="noopener">Nurse view ↗</a></nav></details><i>/</i>${surfaces.find(([id])=>id===activeTab)?.[1] || 'Case'}</div><div class="desk-actions"><button id="devOpen" aria-label="Demo tools" title="Demo tools">Demo tools</button><button id="openPhysicianVoice" aria-controls="physicianVoice" aria-expanded="false">${micIcon} Copilot</button></div></header>
+  <div class="case-desk"><header class="desk-bar"><div class="view-switch"><details><summary aria-label="Choose workspace"><b class="desktop-crumb">Physician workspace</b><b class="mobile-crumb"><img class="dil-heart" src="dil-heart.svg" width="32" height="32" alt="">Dil-agent</b> <span aria-hidden="true">⌄</span></summary><nav aria-label="Workspaces"><a id="mobilePatientList" href="#main">My patients</a><a href="care.html?view=patient&amp;case=${encodeURIComponent(p.id)}" target="_blank" rel="noopener">Patient view ↗</a><a href="care.html?view=nurse&amp;case=${encodeURIComponent(p.id)}" target="_blank" rel="noopener">Nurse view ↗</a><a href="how.html">How it works ↗</a></nav></details><i>/</i>${surfaces.find(([id])=>id===activeTab)?.[1] || 'Case'}</div><div class="desk-actions"><button id="devOpen" aria-label="Demo tools" title="Demo tools">Demo tools</button><button id="openPhysicianVoice" aria-controls="physicianVoice" aria-expanded="false">${micIcon} Copilot</button></div></header>
   <section class="instrument-context"><div class="case-identity"><small>${escapeHtml(p.bed)}</small><div class="patient-picker"><h1>${escapeHtml(p.name)}</h1><span aria-hidden="true"></span><select id="switchCase" aria-label="Switch patient">${options}</select></div>
   <p>${escapeHtml([...demographics,p.reason].filter(Boolean).join(' · '))}</p><details class="encounter-facts"><summary>Encounter details</summary>${patientFacts(p)}</details></div><div class="record-state"><span>${p.confirmed?'Chart confirmed':'Chart unconfirmed'}</span><small>Revision ${p.revision}</small></div></section>
-  <div id="physicianVoiceSlot"></div><div id="patientContent"></div></div>
+  <div class="case-columns"><div id="patientContent"></div><aside id="physicianVoiceSlot" aria-label="Copilot conversation"></aside></div></div>
   <dialog id="devDialog"><form method="dialog"><button autofocus>Close</button></form><h2>Recorded evaluation</h2><p>Workflow checks on synthetic cases from prior live runs.</p><div id="runList"></div><button class="detail-link" id="tiltControl" hidden></button><small id="tiltStatus" role="status"></small><button class="detail-link" id="workspaceBoard">Open full encounter workspace</button></dialog>`;
   $('#caseList').onclick=showPatients;
   $('#mobilePatientList').onclick=e=>{e.preventDefault();showPatients();};
@@ -37,13 +37,13 @@ function renderInstrument(p) {
   };
 }
 function contributionSummary(result) {
-  const drivers = groupedDrivers(result).filter(d=>d.log_odds!==0).slice(0,2);
-  if (!drivers.length) return 'No feature shifted the estimate from the model baseline.';
-  const names = drivers.map(d=>d.label);
-  if (drivers.length === 2 && drivers[0].log_odds*drivers[1].log_odds>0) {
-    return names.join(' and ') + ' contribute most to the ' + (drivers[0].log_odds>0?'increase.':'decrease.');
-  }
-  return drivers.map(d=>(d.log_odds>0?'Upward contribution from ':'Downward contribution from ')+d.label.toLowerCase()).join('. ') + '.';
+  const drivers = groupedDrivers(result).map(driver => ({
+    label: driver.label, points: driverComparison(result.probability, driver.log_odds, result.linear_predictor)?.points
+  })).filter(d => Number.isFinite(d.points) && Math.abs(d.points) >= .05)
+    .sort((a,b) => Math.abs(b.points)-Math.abs(a.points)).slice(0,2);
+  if (!drivers.length) return 'See model details for the feature contributions.';
+  return drivers.map(d => d.label + ' (' + (d.points>0?'+':'') + d.points.toFixed(1) + ' pp)').join(' and ') +
+    '. Each difference is measured against that driver’s reference value.';
 }
 function encounterBrief(p, series) {
   const facts = factsOf(p);

@@ -15,14 +15,15 @@ with sync_playwright() as pw:
   page.on('pageerror',lambda e:print('JS ERROR',str(e)))
   page.goto(os.getenv('APP_URL','http://127.0.0.1:8128'))
   page.wait_for_timeout(700)
-  if label=='before': page.evaluate("openPatient('shah-demo')")
+  if label in ('before','final'): page.locator('#directoryRows [data-patient="shah-demo"]').click()
   dest=Path('docs/ui-review')/f'{label}-{device}.png'
   page.screenshot(path=dest)
   print(device,page.locator('h1').all_text_contents(),page.evaluate('document.documentElement.scrollWidth'))
   im=Image.open(dest); im.thumbnail((600,390)); imgs.append(im.copy())
   if label=='final':
    for sel,key in [('#explain','explanation'),('#openPhysicianVoice','voice')]:
-    page.locator(sel).click();page.wait_for_timeout(400);page.screenshot(path=dest.with_name(f'{key}-{device}.png'))
+    if key!='voice' or not page.locator('#physicianVoice').is_visible(): page.locator(sel).click()
+    page.wait_for_timeout(400);page.screenshot(path=dest.with_name(f'{key}-{device}.png'))
    page.locator('#closeVoice').click();page.locator('[data-tab="chart"]').click();page.evaluate('scrollTo(0,0)');page.screenshot(path=dest.with_name(f'chart-{device}.png'))
   page.close()
  browser.close()

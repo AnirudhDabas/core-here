@@ -17,6 +17,7 @@ with sync_playwright() as pw:
     page.on('pageerror',lambda e:print('JS ERROR',e,flush=True))
     page.on('response',lambda r:print(r.status,r.url.split('/')[-1],flush=True) if r.request.method=='POST' else None)
     page.goto(os.getenv('APP_URL', 'http://127.0.0.1:8128' if mock_run else 'http://127.0.0.1:8130'))
+    page.locator('#directoryRows [data-patient="shah-demo"]').click()
     page.wait_for_function("typeof current === 'function' && current()?.extraction")
     def click(selector):page.locator(selector).first.click()
     def capture(name):
@@ -76,7 +77,7 @@ with sync_playwright() as pw:
         assert page.locator('#explanation .driver').count() > 0
         capture('illustrative-explanation')
         click('#explain')
-    click('#openPhysicianVoice')
+    if page.locator('#openPhysicianVoice').get_attribute('aria-expanded')=='false': click('#openPhysicianVoice')
     if audio:
         click('[data-voice=record]')
         page.locator('[data-voice=stop]').wait_for()
@@ -89,7 +90,7 @@ with sync_playwright() as pw:
         page.wait_for_function("activeTab==='overtime'")
         print('stop to navigation seconds',round(time.monotonic()-start,2),flush=True)
         capture('spoken-trend')
-        click('#openPhysicianVoice')
+        assert page.locator('#physicianVoice').is_visible()
     ask('Could his kidney disease explain these troponin results?')
     page.locator('[data-voice=output] details').first.wait_for()
     refs=page.locator('[data-voice=output] details').filter(has=page.locator('a'))

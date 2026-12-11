@@ -63,6 +63,7 @@ function setTab(tab) {
 function render(){document.body.classList.toggle('in-case',Boolean(selectedId));closeConversationInput();cleanupToolUrls();sidebar(); if(!selectedId)syncWorkspaceVoice(null); if(view==='settings'){renderSettings();return;} if(!selectedId){$('#breadcrumb').innerHTML='Workspace <span>/</span> My patients';renderRoster();}else{const p=current();if(!p){showPatients();return;}markSeen(p);$('#breadcrumb').innerHTML=`My patients <span>/</span> ${escapeHtml(p.name)}`;renderPatient(p);}}
 function renderRoster(){
  $('#main').innerHTML=`<div class="board-head"><div><h1>My patients</h1><p class="board-sub" id="boardSub"></p></div><div class="board-actions"><button class="button small spark" id="handoffBtn" title="Cohere drafts a cited shift handoff from the board">Handoff summary</button><button class="button small" id="pullAll" title="Extract every chart that has not been pulled yet">⇣ Pull all charts</button><button class="button small replay" id="replayBtn" aria-pressed="false" title="Demo: play the shift forward 10 minutes every 1.5 seconds">▶ Replay shift</button><button class="button small" id="advanceClock" title="Demo: move the clock forward 30 minutes">◷ +30 min</button><button class="button primary small" id="addPatient"><span class="plus" aria-hidden="true">+</span>Add patient</button></div></div>
+ <section class="arrival-window" aria-label="Six-hour case timeline"><div class="window-intro"><span class="kicker">Mr. Shah · Challenge encounter</span><h2>The first six hours</h2><p>Follow the troponin results from arrival through the six-hour chart window.</p><a href="how.html">Explore how Dil-agent works <span aria-hidden="true">↗</span></a></div><div><div class="window-status" id="windowStatus"></div><six-hour-window id="rosterWindow"></six-hour-window></div></section>
  <div class="kpis" role="group" aria-label="Filter patients" id="kpis"></div>
  <section class="panel board"><div class="board-toolbar"><form class="ask-board" id="askForm" role="search" aria-label="Ask the board"><input id="askInput" autocomplete="off" placeholder="Ask the board, or ask it to update a status or draft a note…" aria-label="Ask a question about the board"><button class="ask-mic" type="button" id="askMic" data-state="idle" aria-label="Speak a request" title="Speak to the board (e.g. “Mark bed 12 for cardiology consult”)"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/></svg></button><button class="button small primary" type="submit">Ask</button></form><label class="search"><span class="search-lens" aria-hidden="true"></span><input type="search" id="patientSearch" aria-label="Search patients by name, record ID, or location" placeholder="Search name, record ID, or bed…" value="${escapeHtml(query)}"></label><label class="sort-label">Sort by <select id="rosterSort">${ROSTER_SORTS.map(([id,label])=>`<option value="${id}" ${rosterSort===id?'selected':''}>${label}</option>`).join('')}</select></label></div><div id="askResult"></div><div id="directoryRows"></div><div class="table-foot"><span id="resultCount"></span><span>Likelihood is the model’s probability of MI at presentation from the first 6 h of information, scored once the chart is confirmed.${cutoffs(.05)?'':' Set Low/High cut-offs in Settings for labels.'}</span></div></section>${!storageAvailable?'<p class="notice">Browser storage unavailable. Changes are kept only for this session.</p>':''}`;
  $('#addPatient').onclick=()=>$('#newPatientDialog').showModal();
@@ -77,6 +78,11 @@ function renderRoster(){
  renderRows();
 }
 function renderRows(){
+ const windowGraph = $('#rosterWindow'), shah = patients.find(p=>p.id==='shah-demo');
+ if (windowGraph && shah) {
+   windowGraph.setReadings(troponinObservations(shah,6));
+   $('#windowStatus').textContent=shah.confirmed?'Confirmed chart':'Admission note · awaiting confirmation';
+ }
  watchBaseline();
  const hours=new Map(patients.map(p=>[p.id,elapsedHours(p)]));
  if(!ROSTER_FILTERS.some(([id])=>id===filter))filter='all';
@@ -128,6 +134,7 @@ function renderPatient(p){
  mountTemporalSummary(p);
  mountCareStatus(p);
  syncWorkspaceVoice(p);
+ if(focused?.matches('[data-voice=text]') && focused.isConnected && !focused.disabled) focused.focus({preventScroll:true});
  document.querySelectorAll('[data-go]').forEach(b=>b.onclick=()=>setTab(b.dataset.go));
 }
 function workflow(p){const reviewed=p.reviewedRevision===p.revision;return `<section class="panel"><div class="panel-head"><h2>Encounter checklist</h2><span class="muted" style="font-size:10px">${[p.confirmed,p.notes.length>0,reviewed,p.completed].filter(Boolean).length} of 4</span></div><div class="workflow">${[[p.confirmed,'Pull & confirm the chart','Extract the note, check facts against their source.','chart'],[p.notes.length>0,'Session notes','Record findings and new information.','encounter'],[reviewed,'Review the assessment','Review the current assessment and its limitations.','assessment'],[p.completed,'Save the encounter','Keep a reviewed note in the record.','assessment']].map(([done,title,sub,tab],i)=>`<div class="workflow-item"><span class="step-circle ${done?'complete':''}">${done?'✓':i+1}</span><div><strong>${title}</strong><p>${sub}</p></div><button class="text-button" data-go="${tab}" aria-label="${title}">→</button></div>`).join('')}</div></section>`;}

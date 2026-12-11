@@ -59,3 +59,13 @@ test('archived score cannot appear as the current estimate after model loss',()=
   assert.match(markup,/Prediction unavailable/);
   assert.doesNotMatch(markup,/60.00%/);
 });
+test('driver comparisons use percentage-point differences with the other model terms fixed', () => {
+  const {run} = studyCase();
+  const {reference, points} = run('driverComparison(.75, Math.log(3), Math.log(3))');
+  assert.ok(Math.abs(reference - .5) < 1e-12);
+  assert.ok(Math.abs(points - 25) < 1e-12);
+  assert.ok(run('driverComparison(.75, -1).points') < 0);
+  assert.equal(run('driverComparison(.75, 0).points'), 0);
+  assert.equal(run('driverComparison(1, 3)'), null);
+  assert.ok(run('driverComparison(1, 12, 12).points') > 49);
+});

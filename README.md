@@ -1,5 +1,8 @@
 # Dil
 
+[Interactive judge walkthrough and 90-second demo](docs/JUDGES_WALKTHROUGH.md) · [Apple Watch companion setup](ios/DilWatchBridge/README.md)
+
+
 A physician workspace for the Canada–India AI Hackathon's synthetic Mr. Shah case. Risk opens with the MI estimate, its leading model contributions, timed troponin measurements, ECG findings and renal history. Tap a finding to inspect its source. Tap the clinical question to ask the copilot about the confirmed chart.
 
 The opening brief reads the same revisioned facts and active six-hour observations used by Evidence and the copilot. The score and signed contributions come from the selected scoring service. Confirming a correction updates the chart, clinical question, estimate and assessment. The STEMI passage check pairs a retrieved CCS excerpt with the current ECG finding.
