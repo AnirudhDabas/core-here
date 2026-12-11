@@ -1,0 +1,171 @@
+import {voiceClient} from './voice-client.mjs';
+import {VoiceController} from './voice-controller.mjs';
+
+const LABELS = {
+  requesting_microphone: 'Requesting microphone permission…', recording: 'Recording…', encoding: 'Encoding audio…',
+  transcribing: 'Transcribing…', transcribed: 'Transcript ready', interpreting: 'Interpreting…',
+  proposing: 'Checking proposed facts…', answering: 'Looking for supporting evidence…',
+  awaiting_review: 'Review the proposed changes', applied: 'Facts updated. Assessment refresh is separate.',
+  applying: 'Applying reviewed changes…', complete: 'Opened the requested view.', answered: 'Draft for clinician review.',
+};
+const PROCESSING_AUDIO = new Set(['requesting_microphone', 'recording', 'encoding', 'transcribing']);
+
+function element(name, text) {
+  const item = document.createElement(name);
+  if (text !== undefined) item.textContent = text;
+  return item;
+}
+
+function showAnswer(container, answer) {
+  const sources = new Map(answer.passages.map(passage => [passage.id, passage]));
+  const facts = new Map(answer.facts.map(fact => [fact.id, fact]));
+  for (const item of answer.items) {
+    const section = element('section');
+    const label = {answer: 'Answer', uncertainty: 'Uncertainty', clinician_review: 'For clinician review'}[item.kind];
+    section.append(element('h4', label), element('p', item.text));
+    for (const id of item.fact_ids) {
+      const fact = facts.get(id);
+      if (!fact) continue;
+      const detail = element('details');
+      detail.append(element('summary', fact.field.replaceAll('_', ' ')), element('blockquote', fact.source_text));
+      section.append(detail);
+    }
+    for (const id of item.passage_ids) {
+      const passage = sources.get(id);
+      if (!passage) continue;
+      const detail = element('details');
+      detail.append(element('summary', passage.title), element('blockquote', passage.text));
+      try {
+        const url = new URL(passage.url);
+        if (['https:', 'http:'].includes(url.protocol)) {
+          const link = element('a', 'Open source');
+          link.href = url.href;
+          link.target = '_blank';
+          link.rel = 'noopener noreferrer';
+          detail.append(link);
+        }
+      } catch {
+        // The source text remains inspectable if the publisher URL is malformed.
+      }
+      section.append(detail);
+    }
+    container.append(section);
+  }
+}
+
+// Mount inside the physician workspace with its existing case owner and action handlers.
+export function mountVoicePanel(host, workspace) {
+  host.innerHTML = `
+    <section class="panel" aria-label="Physician voice">
+      <div class="panel-head"><h2>Voice</h2><span data-voice="case"></span></div>
+      <div class="card-body">
+        <div class="voice-toolbar">
+          <button type="button" class="button primary" data-voice="record">Record</button>
+          <button type="button" class="button" data-voice="stop" hidden>Stop</button>
+          <button type="button" class="button" data-voice="cancel" hidden>Discard turn</button>
+          <meter aria-label="Microphone input level" min="0" max="1" data-voice="meter" hidden></meter>
+          <span data-voice="duration" hidden></span>
+        </div>
+        <p role="status" aria-live="polite" data-voice="status"></p>
+        <audio controls data-voice="replay" hidden></audio>
+        <label>Transcript or typed input<textarea data-voice="text" rows="3" maxlength="4000"></textarea></label>
+        <button type="button" class="button" data-voice="submit">Interpret text</button>
+        <button type="button" class="button" data-voice="retry" hidden>Retry</button>
+        <div data-voice="output"></div>
+        <button type="button" class="button primary" data-voice="apply" hidden>Apply update</button>
+      </div>
+    </section>`;
+  const get = name => host.querySelector('[data-voice="' + name + '"]');
+  const input = get('text');
+  let lastStatus = null;
+  let retryTimer;
+
+  function paint(turn) {
+    const phase = turn?.status;
+    const current = workspace.readCase();
+    get('case').textContent = current?.name ?? current?.id ?? 'Select a case';
+    get('record').disabled = !current || PROCESSING_AUDIO.has(phase) || phase === 'applying' ||
+      phase === 'awaiting_review';
+    const recording = phase === 'recording';
+    get('stop').hidden = !recording;
+    get('meter').hidden = !recording;
+    get('duration').hidden = !recording;
+    if (recording) {
+      get('meter').value = turn.meter?.level ?? 0;
+      get('duration').textContent = Math.floor(turn.meter?.seconds ?? 0) + ' s';
+    }
+    get('cancel').hidden = !turn;
+    get('cancel').textContent = ['awaiting_review', 'editing', 'clarifying'].includes(phase) ? 'Discard' : 'Cancel';
+    const status = get('status');
+    const message = turn?.error ?? turn?.message ?? LABELS[phase] ?? '';
+    if (status.textContent !== message) status.textContent = message;
+    const replay = get('replay');
+    if (turn?.replay_url && replay.getAttribute('src') !== turn.replay_url) replay.src = turn.replay_url;
+    if (!turn?.replay_url && replay.hasAttribute('src')) {
+      replay.removeAttribute('src');
+      replay.load();
+    }
+    replay.hidden = !turn?.replay_url;
+    if (input.value !== (turn?.transcript ?? '')) input.value = turn?.transcript ?? '';
+    input.disabled = !current || PROCESSING_AUDIO.has(phase) || phase === 'applying';
+    get('submit').disabled = input.disabled || phase === 'awaiting_review';
+    const retry = get('retry');
+    retry.hidden = phase !== 'error' || !turn.retry;
+    clearTimeout(retryTimer);
+    retry.disabled = !retry.hidden && Date.now() < turn.retry_at;
+    if (retry.disabled) retryTimer = setTimeout(() => { retry.disabled = false; }, turn.retry_at - Date.now());
+    const apply = get('apply');
+    apply.hidden = phase !== 'awaiting_review';
+    const output = get('output');
+    output.replaceChildren();
+    if (phase === 'awaiting_review') {
+      for (const operation of turn.proposal.operations) {
+        const after = operation.after;
+        const describe = fact => fact ? [fact.value || fact.status, fact.unit, fact.observed_time].filter(Boolean).join(' · ') : 'No existing fact';
+        const card = element('section');
+        card.append(element('h4', after.field.replaceAll('_', ' ')),
+          element('p', describe(operation.before) + ' → ' + describe(after)),
+          element('p', operation.reason), element('blockquote', after.source_text));
+        output.append(card);
+      }
+      if (lastStatus !== phase) apply.focus();
+    } else if (phase === 'answered') {
+      showAnswer(output, turn.result);
+    } else if (phase === 'applied') {
+      output.append(element('p', `Revision ${turn.result.revision} · ${turn.result.operations.length} reviewed change(s)`));
+    }
+    lastStatus = phase;
+  }
+
+  const controller = new VoiceController({...workspace, onState: paint});
+  const keys = event => {
+    if (event.key === 'Escape' && controller.turn) controller.cancel();
+  };
+  document.addEventListener('keydown', keys);
+  get('record').onclick = () => { void controller.record(); };
+  get('stop').onclick = () => { void controller.stop(); };
+  get('cancel').onclick = () => controller.cancel();
+  get('retry').onclick = () => { void controller.retry(); };
+  get('apply').onclick = () => controller.apply();
+  input.oninput = () => {
+    if (controller.turn) controller.edit(input.value);
+  };
+  get('submit').onclick = () => {
+    if (controller.turn?.status === 'editing') void controller.submit();
+    else if (input.value.trim()) void controller.type(input.value);
+  };
+  void voiceClient.config().then(config => { controller.recorder.maxSeconds = config.max_seconds; }).catch(() => {});
+  paint(null);
+  return {
+    caseChanged() {
+      controller.caseChanged();
+      paint(controller.turn);
+    },
+    destroy() {
+      document.removeEventListener('keydown', keys);
+      controller.cancel();
+      clearTimeout(retryTimer);
+      host.replaceChildren();
+    },
+  };
+}

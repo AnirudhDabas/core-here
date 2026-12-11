@@ -96,6 +96,18 @@ Past chart records reach the app as FHIR resources through an MCP server, and ar
 - **`POST /context/brief`:** same body. Cohere drafts a handover brief from `prompt_text`; code drops any sentence that cites an id not in the context or states a percentage the context does not contain.
 - **History never changes the estimate.** The cross-check reports where the chart problem list and today's input differ, for a clinician to confirm.
 
+### Physician voice modules
+
+The voice API and mountable browser panel are on the feature branch. Workspace wiring is pending the team's UI merge. The FHIR/MCP chart is a read-only source, and the physician workspace will supply the confirmed case and its revision to the panel. A proposal can change that case only after explicit Apply.
+
+- Serve the app from localhost in Edge or Chrome for microphone permission. The recorder uses the browser's audio APIs and sends mono 16 kHz PCM WAV, with no FFmpeg dependency.
+- Use the existing root `.env` key convention. `COHERE_TRANSCRIBE_MODEL` defaults to `cohere-transcribe-03-2026`. `COHERE_VOICE_ROUTER_MODEL` can select `north-internal-experimental` for evaluation. `COHERE_VOICE_ROUTER_FALLBACK_MODEL` defaults to the existing Command A+ model. Without an explicit router selection, voice uses the fallback model. `VOICE_MAX_SECONDS` optionally lowers the 45-second recording limit. Grounded answers also need `EXA_API_KEY`.
+- The independent endpoints are `/voice/transcribe`, `/voice/interpret`, `/voice/propose`, `/voice/answer` and `/voice/predict`. The prediction endpoint accepts confirmed observations and their collection/availability times. It returns a null probability if the approved model is absent. The panel and controller are in `frontend/voice-*.mjs`.
+- Offline checks from the repo root are `.\.venv\Scripts\python.exe -m pytest -q -k "not live"` and `node --test frontend/tests/voice.test.mjs`. These substitute external calls and microphone events. The ASR transport test exercises the installed Cohere SDK's multipart request against a fake server.
+- To compare live routers, configure the key, set `$env:VOICE_RUN_LIVE = "1"` and run `.\.venv\Scripts\python.exe -m pytest -q -s backend/tests/test_voice_live.py`. For the ASR check, set `VOICE_LIVE_WAV` to a WAV of an authorized fictional utterance and optionally `VOICE_LIVE_EXPECT` to pipe-separated critical terms. Review the transcript and critical facts on the actual demo microphone after the panel is mounted.
+
+The integration demo sequence is **Show me his troponin trend**, **Could his kidney disease explain the elevated troponin?**, then the fictional prior-ECG comparison from the voice spec. Open the supporting excerpt for the question, and review and apply only the comparison proposal. The intended case has both supplied troponins and uses the approved artifact when available.
+
 ## Responsible use
 
 This project is for hackathon research and demonstration only. It is not intended to diagnose, rule out, or treat a heart attack, and must not be used to make real patient-care decisions. Any future clinical use would require appropriate clinical validation, safety review, and oversight.
