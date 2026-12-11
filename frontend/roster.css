@@ -328,3 +328,41 @@ input[type=range]{accent-color:var(--brand)}
 /* the presenting complaint now lives in the header; the summary keeps its anchor only */
 #patientContent .summary-reason{display:none}
 #patientContent .summary-status{margin-top:0}
+
+/* ===== Patient view (clinician side) ===== */
+.pv-btn{margin-left:8px}
+.pv-dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:#c0563f;margin-left:2px}
+.pv-chip{display:inline-flex;margin:6px 0 0 44px;font-size:11px;font-weight:600;border-radius:7px;padding:3px 8px;background:var(--tint);color:var(--brand);max-width:330px;white-space:normal;line-height:1.35}
+.pv-chip.worry{background:var(--high-bg);color:var(--high)}
+.pv-chip.quiet{background:transparent;color:var(--muted);font-weight:500;padding-left:0}
+.pv-dialog{width:min(760px,94vw);padding:0;border:0;border-radius:16px;box-shadow:0 24px 80px #0b231d55}
+.pv-dialog::backdrop{background:#0d1f1a99}
+.pv-dialog .dialog-head{display:flex;justify-content:space-between;gap:16px;padding:20px 24px 14px;border-bottom:1px solid var(--line)}
+.pv-dialog h2{font-size:20px;margin:2px 0 4px}
+.pv-sub{font-size:12.5px;color:var(--muted);margin:0}
+.pv-body{display:grid;grid-template-columns:220px 1fr;gap:22px;padding:22px 24px;align-items:start}
+.pv-qr svg{width:220px;height:220px;display:block;border:1px solid var(--line);border-radius:12px;background:#fff}
+.pv-url code{font-size:11.5px;word-break:break-all;background:#f3f6f3;padding:4px 6px;border-radius:5px;display:inline-block}
+.pv-actions{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0}
+.pv-actions .button{margin:0}
+.pv-notes{margin:6px 0 0;padding-left:18px;font-size:12.5px;color:#3d4f4a;display:flex;flex-direction:column;gap:6px}
+.pv-notes code{font-size:11.5px}
+.err-text{color:var(--high)}
+.pv-card .panel-head{align-items:flex-start}
+.pv-flag{background:var(--high-bg);color:var(--high);font-size:11.5px;font-weight:650;border-radius:7px;padding:4px 9px;max-width:50%}
+.pv-answers{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:0 0 10px}
+.pv-answers div{border:1px solid var(--line);border-radius:9px;padding:8px 10px}
+.pv-answers dt{font-size:9.5px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+.pv-answers dd{margin:2px 0 0;font-size:13px;font-weight:600}
+.pv-syms{display:flex;flex-wrap:wrap;gap:6px}
+.pv-sym{font-size:11.5px;border-radius:999px;padding:3px 10px;background:#f0f3ef;color:#3d4f4a}
+.pv-sym.warn{background:var(--high-bg);color:var(--high);font-weight:600}
+.pv-quote{margin:10px 0 0;padding:7px 12px;border-left:3px solid #cfd8d3;background:#fafbf9;font-size:12.5px}
+.pv-quote small{display:block;font-size:10px;color:var(--muted)}
+.pv-sugg{margin-top:12px;border-top:1px solid var(--line);padding-top:10px}
+.pv-sugg .section-label{margin:0 0 6px}
+.pv-sugg-row{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:6px 0;font-size:12.5px;border-bottom:1px dashed #e6ebe6}
+.pv-sugg-btns{display:flex;gap:6px;flex:none}
+.pv-sugg-btns .button,.pv-sugg>.button{margin:0}
+.pv-sugg>.button{margin-top:8px}
+@media(max-width:640px){.pv-body{grid-template-columns:1fr}.pv-qr svg{margin:auto}.pv-answers{grid-template-columns:1fr}}

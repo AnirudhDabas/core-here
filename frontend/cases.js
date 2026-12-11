@@ -6,7 +6,7 @@
    noteUrl stands in for the EHR's "current encounter note" until the chart service serves
    the note itself; the files are copies of extraction/fixtures/. */
 const CASES = [
-  {id: 'shah-demo', fhirId: 'shah-demo', name: 'Mr. Shah', initials: 'MS', bed: 'ED · Bed 12', reason: 'Shortness of breath and diaphoresis',
+  {id: 'shah-demo', fhirId: 'shah-demo', name: 'Rohan Shah', initials: 'RS', bed: 'ED · Bed 12', reason: 'Shortness of breath and diaphoresis',
     source: 'Organizers’ supplied Mr. Shah scenario', noteUrl: 'notes/shah.txt', arrivedMinutesAgo: 160},
   {id: 'okafor-variant', fhirId: null, name: 'Adaeze Okafor', initials: 'AO', bed: 'ED · Bed 08', reason: 'Shortness of breath and diaphoresis',
     source: 'Independently authored fictional variant note', noteUrl: 'notes/okafor.txt', arrivedMinutesAgo: 205},
