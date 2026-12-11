@@ -16,7 +16,7 @@ from typing import Optional
 
 from extraction.config import REPO_ROOT, _read_dotenv
 
-from backend.schemas import ClinicalInput, Contribution, ModelInfo, PredictResponse
+from backend.schemas import ClinicalInput, Contribution, Interval, ModelInfo, PredictResponse
 
 DEFAULT_PATHS = ("models/mi_model.joblib", "models/mi_model.json", "mi_model.joblib", "mi_model.json")
 REQUIRED_KEYS = ("features", "impute_median", "scale_mean", "scale_sd", "weight", "intercept")
@@ -80,6 +80,26 @@ def derive_features(x: ClinicalInput) -> dict[str, Optional[float]]:
     return f
 
 
+INTERVAL_LEVEL = 0.90
+
+
+def bootstrap_interval(m: dict, used: dict[str, float]) -> Optional[Interval]:
+    """Percentile interval over the refits stored in the model file by the notebook:
+    m["bootstrap"] = {"intercept": [B], "coef": {feature: [B]}}, on raw (unscaled) feature values."""
+    boot = m.get("bootstrap")
+    if not boot or not boot.get("intercept"):
+        return None
+    probs = []
+    for b, intercept in enumerate(boot["intercept"]):
+        z = intercept + sum(boot["coef"][k][b] * used[k] for k in m["features"])
+        probs.append(1 / (1 + math.exp(-z)))
+    probs.sort()
+    tail = (1 - INTERVAL_LEVEL) / 2
+    pick = lambda q: probs[min(len(probs) - 1, max(0, round(q * (len(probs) - 1))))]
+    return Interval(level=INTERVAL_LEVEL, low=round(pick(tail), 4), high=round(pick(1 - tail), 4),
+                    method="bootstrap refits of the model, percentile", n_resamples=len(probs))
+
+
 def predict(x: ClinicalInput, artifact: Optional[dict], source: str = "") -> PredictResponse:
     derived = derive_features(x)
     if artifact is None:
@@ -100,6 +120,9 @@ def predict(x: ClinicalInput, artifact: Optional[dict], source: str = "") -> Pre
         z += term
         contributions.append(Contribution(feature=k, value=v, log_odds=round(term, 4)))
     contributions.sort(key=lambda c: -abs(c.log_odds))
+    interval = bootstrap_interval(m, used)
+    if interval is None:
+        warnings.append("No uncertainty interval: the model file has no bootstrap section")
     t = m.get("training", {})
     return PredictResponse(
         model_status="ready",
@@ -107,6 +130,7 @@ def predict(x: ClinicalInput, artifact: Optional[dict], source: str = "") -> Pre
                         window_hours=m.get("window_hours", 6.0), n_features=len(m["features"]),
                         training=t, source=source),
         probability=round(1 / (1 + math.exp(-z)), 4),
+        interval=interval,
         prevalence=round(t["mi"] / t["n"], 4) if t.get("n") else None,
         features=used, imputed=imputed, contributions=contributions, warnings=warnings,
     )

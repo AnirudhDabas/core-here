@@ -67,10 +67,22 @@ class ModelInfo(BaseModel):
     source: str = Field(description="file the model was loaded from")
 
 
+class Interval(BaseModel):
+    """How much the estimate would move if the model were refit on resampled training data.
+    It is not a range for this patient's outcome and does not cover missing or wrong inputs."""
+
+    level: float
+    low: float
+    high: float
+    method: str
+    n_resamples: int
+
+
 class PredictResponse(BaseModel):
     model_status: Literal["ready", "pending"]
     model: Optional[ModelInfo] = None
     probability: Optional[float] = None
+    interval: Optional[Interval] = Field(None, description="null when the model file has no bootstrap section")
     prevalence: Optional[float] = Field(None, description="MI rate in the training data")
     features: dict[str, Optional[float]] = Field({}, description="the model inputs derived from the request")
     imputed: list[str] = Field([], description="features that were unknown and replaced by the training median")
@@ -99,8 +111,53 @@ class UpdateResponse(BaseModel):
     mapping_notes: list[str] = []
 
 
+class Passage(BaseModel):
+    id: str
+    url: str
+    title: str
+    publisher: str = Field(description="site the passage came from")
+    published_date: Optional[str] = None
+    text: str = Field(description="verbatim excerpt from the page")
+    relevance: float = Field(description="Cohere rerank score for the query; not clinical certainty")
+    status: Literal["external_not_reviewed"] = "external_not_reviewed"
+
+
+class EvidenceRequest(BaseModel):
+    question: str = Field(min_length=5, max_length=300, description="the clinical question; no names, dates or identifiers")
+    model_input: Optional[ClinicalInput] = Field(None, description="findings added to the query in general terms")
+    top_n: int = Field(5, ge=1, le=10)
+
+
+class EvidenceResponse(BaseModel):
+    query: str = Field(description="exactly what was sent to the search service")
+    passages: list[Passage]
+    warnings: list[str] = []
+
+
+class ReviewItem(BaseModel):
+    id: str
+    title: str
+    review_question: str
+    why_it_applies: str
+    fact_ids: list[str]
+    passage_ids: list[str]
+    unresolved: list[str] = Field(description="what is still needed before acting on it")
+    status: Literal["draft_for_clinician_review"] = "draft_for_clinician_review"
+
+
+class ReviewRequest(BaseModel):
+    facts: list[Fact]
+    passages: list[Passage]
+
+
+class ReviewResponse(BaseModel):
+    items: list[ReviewItem]
+    dropped: list[str] = Field([], description="drafted items removed because they cited a fact or passage that does not exist")
+
+
 class Health(BaseModel):
     status: Literal["ok"] = "ok"
     model_status: Literal["ready", "pending"]
     model_source: Optional[str] = None
     cohere_configured: bool
+    exa_configured: bool = False

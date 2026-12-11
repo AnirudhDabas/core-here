@@ -92,7 +92,7 @@ RESPONSE_SCHEMA = _inline_schema(DraftList)
 FIELD_VOCAB = """\
 Use these field names when they fit (add other snake_case names only if needed):
   age, sex, chief_complaint
-  symptoms: chest_pain, dyspnea, diaphoresis, nausea, palpitations, syncope, radiation_of_pain
+  symptoms: chest_pain, dyspnea, diaphoresis, nausea, palpitations, syncope, radiation_of_pain, cough, fever
   history: hypertension, diabetes, dyslipidemia, smoking, prior_mi, family_history_cad, ckd,
            heart_failure, peripheral_vascular_disease, copd, cerebrovascular_disease, dementia,
            malignancy, liver_disease, peptic_ulcer_disease, hiv, hemiplegia, connective_tissue_disease,

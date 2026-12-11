@@ -2,22 +2,23 @@
 
     .venv/bin/uvicorn backend.app:app --reload --port 8000
 
-Interactive docs and the full JSON schema: http://localhost:8000/docs
+The UI is served at http://localhost:8000/ and the interactive API docs at http://localhost:8000/docs
 """
 
 from __future__ import annotations
 
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles
 
-from extraction.config import has_live_access
+from extraction.config import REPO_ROOT, has_live_access
 from extraction.extract import extract
 from extraction.update import apply_update
 
-from backend import model
+from backend import evidence, model
 from backend.mapping import facts_to_input
-from backend.schemas import (ClinicalInput, ExtractRequest, ExtractResponse, Health, PredictResponse,
-                             UpdateRequest, UpdateResponse)
+from backend.schemas import (ClinicalInput, EvidenceRequest, EvidenceResponse, ExtractRequest, ExtractResponse, Health,
+                             PredictResponse, ReviewRequest, ReviewResponse, UpdateRequest, UpdateResponse)
 
 app = FastAPI(title="bettER API", version="0.1.0")
 # The frontend is a static file (file:// or any local port), so allow any origin. No cookies are used.
@@ -44,14 +45,14 @@ def _cohere(call):
     except ValueError as exc:
         raise HTTPException(422, str(exc))
     except Exception as exc:  # API or parsing failure: report it, never invent facts
-        raise HTTPException(502, f"Cohere call failed: {type(exc).__name__}: {exc}")
+        raise HTTPException(502, f"External call failed: {type(exc).__name__}: {exc}")
 
 
 @app.get("/health", response_model=Health)
 def health():
     artifact, source = current_model()
     return Health(model_status="ready" if artifact else "pending", model_source=source,
-                  cohere_configured=has_live_access())
+                  cohere_configured=has_live_access(), exa_configured=evidence.exa_configured())
 
 
 @app.post("/predict", response_model=PredictResponse)
@@ -63,7 +64,7 @@ def predict(body: ClinicalInput):
 @app.post("/extract", response_model=ExtractResponse)
 def extract_note(body: ExtractRequest):
     result = _cohere(lambda: extract(body.note_text))
-    model_input, notes = facts_to_input(result.facts)
+    model_input, notes = facts_to_input(result.facts, body.note_text)
     return ExtractResponse(extraction=result, model_input=model_input, mapping_notes=notes)
 
 
@@ -72,3 +73,21 @@ def update_facts(body: UpdateRequest):
     result = _cohere(lambda: apply_update(body.facts, body.new_note))
     model_input, notes = facts_to_input(result.facts)
     return UpdateResponse(update=result, model_input=model_input, mapping_notes=notes)
+
+
+@app.post("/evidence/search", response_model=EvidenceResponse)
+def evidence_search(body: EvidenceRequest):
+    """Exa search on the allowed sites, reranked by Cohere. Results are external and not reviewed."""
+    if not evidence.exa_configured():
+        raise HTTPException(503, "Exa is not configured: set EXA_API_KEY in .env")
+    return _cohere(lambda: evidence.search(body.question, body.model_input, body.top_n))
+
+
+@app.post("/review/draft", response_model=ReviewResponse)
+def review_draft(body: ReviewRequest):
+    """Cohere drafts review items that cite the given facts and passages; unknown citations are dropped."""
+    return _cohere(lambda: evidence.draft_review_items(body.facts, body.passages))
+
+
+# Last, so the API routes above win. Serves frontend/index.html at "/".
+app.mount("/", StaticFiles(directory=REPO_ROOT / "frontend", html=True), name="frontend")

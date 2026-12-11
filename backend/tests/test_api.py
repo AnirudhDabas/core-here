@@ -116,3 +116,89 @@ def test_unit_written_inside_value_is_split():
 def test_sex_parsing(value, quote, expected):
     f = Fact(id="f1", field="sex", value=value, status="present", source_text=quote)
     assert facts_to_input([f])[0].sex == expected
+
+
+def test_frontend_is_served(client):
+    r = client.get("/")
+    assert r.status_code == 200 and "/predict" in r.text
+    assert client.get("/health").json()["status"] == "ok"
+
+
+# --------------------------------------------------------------------------- uncertainty interval
+
+def test_no_interval_without_bootstrap(client):
+    r = client.post("/predict", json=SHAH).json()
+    assert r["interval"] is None and any("interval" in w for w in r["warnings"])
+
+
+def test_bootstrap_interval_brackets_estimate():
+    import random
+    from backend.schemas import ClinicalInput
+    m = model.load_artifact(FIXTURE)
+    rng = random.Random(0)
+    raw = {k: m["weight"][k] / m["scale_sd"][k] for k in m["features"]}
+    intercept = m["intercept"] - sum(raw[k] * m["scale_mean"][k] for k in m["features"])
+    m["bootstrap"] = {"intercept": [intercept + rng.gauss(0, 0.1) for _ in range(200)],
+                      "coef": {k: [raw[k] * (1 + rng.gauss(0, 0.05)) for _ in range(200)] for k in m["features"]}}
+    r = model.predict(ClinicalInput(**SHAH), m)
+    assert r.interval.n_resamples == 200 and r.interval.level == 0.9
+    assert r.interval.low < r.probability < r.interval.high
+    assert not any("interval" in w for w in r.warnings)
+
+
+# --------------------------------------------------------------------------- evidence search
+
+class _FakeRerank:
+    def rerank(self, model, query, documents, top_n):
+        from types import SimpleNamespace as NS
+        order = sorted(range(len(documents)), key=lambda i: -("kidney" in documents[i]))
+        return NS(results=[NS(index=i, relevance_score=1.0 - n / 10) for n, i in enumerate(order)])
+
+
+def test_query_has_findings_but_no_identifiers():
+    from backend import evidence
+    from backend.schemas import ClinicalInput
+    q = evidence.build_query("How should troponin be read in kidney disease?", ClinicalInput(**SHAH))
+    assert "rising high-sensitivity troponin (185 to 342 ng/L)" in q and "chronic kidney disease" in q
+    assert "no chest pain" in q and "no ST elevation" in q
+    assert "Shah" not in q and "64" not in q
+
+
+def test_search_filters_sites_and_ranks():
+    from backend import evidence
+    long = lambda word: " ".join(f"Sentence {i} about {word} and troponin interpretation in adults." for i in range(12))
+    pages = [{"url": "https://www.ahajournals.org/doi/x", "title": "A", "text": long("kidney"), "publishedDate": "2018-09-25T00:00:00.000Z"},
+             {"url": "https://evil.example.com/x", "title": "B", "text": long("kidney")},
+             {"url": "https://pmc.ncbi.nlm.nih.gov/articles/1/", "title": "C", "text": long("liver")}]
+    r = evidence.search("troponin in CKD?", None, top_n=3, exa=lambda q: pages, client=_FakeRerank())
+    assert r.passages and all("example.com" not in p.url for p in r.passages)
+    assert r.passages[0].publisher == "www.ahajournals.org" and r.passages[0].published_date == "2018-09-25"
+    assert all(p.status == "external_not_reviewed" for p in r.passages)
+    assert any("evil.example.com" in w for w in r.warnings)
+
+
+def test_review_items_with_unknown_citations_are_dropped():
+    from types import SimpleNamespace as NS
+    import json as _json
+    from backend import evidence
+    from backend.schemas import Passage
+    item = lambda title, f, p: {"heading": title, "review_question": "q", "why_it_applies": "w", "fact_ids": f, "passage_ids": p, "unresolved": []}
+    payload = {"items": [item("good", ["f1"], ["p-1"]), item("bad passage", ["f1"], ["p-9"]), item("no fact", [], ["p-1"])]}
+    fake = NS(chat=lambda **kw: NS(message=NS(content=[NS(type="text", text=_json.dumps(payload))])))
+    passage = Passage(id="p-1", url="https://ccs.ca/x", title="t", publisher="ccs.ca", text="x", relevance=0.9)
+    r = evidence.draft_review_items([_fact(1, "troponin", "185", "ng/L")], [passage], client=fake)
+    assert [i.title for i in r.items] == ["good"] and len(r.dropped) == 2
+
+
+def test_sex_falls_back_to_note_text():
+    x, notes = facts_to_input([_fact(1, "age", "64")], "Mr. Shah is a 64-year-old man presenting with dyspnea.")
+    assert x.sex == "M" and any("read from the note" in n for n in notes)
+    assert facts_to_input([_fact(1, "age", "61")], "Sex: Female")[0].sex == "F"
+    assert facts_to_input([_fact(1, "age", "61")], "an adult with dyspnea")[0].sex is None
+
+
+def test_review_schema_keeps_all_required_fields():
+    from backend import evidence
+    from extraction.extract import _inline_schema
+    item = _inline_schema(evidence._ItemList)["properties"]["items"]["items"]
+    assert set(item["required"]) == set(item["properties"])

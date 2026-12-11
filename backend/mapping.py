@@ -43,7 +43,10 @@ def _number(value: str):
     return float(m.group()) if m else None
 
 
-def facts_to_input(facts: list[Fact]) -> tuple[ClinicalInput, list[str]]:
+_SEX_IN_NOTE = re.compile(r"\bsex\s*[:\-]\s*(male|female|m|f)\b|year[- ]old\s+(man|woman|male|female)\b", re.I)
+
+
+def facts_to_input(facts: list[Fact], note_text: str = "") -> tuple[ClinicalInput, list[str]]:
     notes: list[str] = []
     present = [f for f in facts if f.status == "present"]
     by_field = lambda name: [f for f in present if f.field == name]
@@ -52,6 +55,11 @@ def facts_to_input(facts: list[Fact]) -> tuple[ClinicalInput, list[str]]:
     sex_text = " ".join(f"{f.value} {f.source_text}" for f in by_field("sex")).lower()
     sex = ("F" if re.search(r"\b(female|woman|f)\b", sex_text)
            else "M" if re.search(r"\b(male|man|m)\b", sex_text) else None)
+
+    if sex is None and (m := _SEX_IN_NOTE.search(note_text)):
+        word = (m.group(1) or m.group(2)).lower()
+        sex = "F" if word in ("female", "f", "woman") else "M"
+        notes.append(f"sex was not among the extracted facts; read from the note text ({m.group(0)!r})")
 
     # Same ordering rule as extraction.troponin_change: by parsed hours when every result has one,
     # otherwise the order the facts appear in (the note's order).

@@ -467,7 +467,7 @@
         <!-- column 1: risk -->
         <div>
           <section class="card" id="riskCard" aria-labelledby="riskH">
-            <h2 id="riskH"><span class="hi"><span class="i" data-i="gauge"></span></span>Probability of acute MI <span class="whatif-tag" id="whatifTag">What-if</span></h2>
+            <h2 id="riskH"><span class="hi"><span class="i" data-i="gauge"></span></span>Probability of acute MI <span class="whatif-tag" id="whatifTag">What-if</span> <span class="tag warn" id="srcTag" title="">Connecting…</span></h2>
             <div class="risk-top">
               <div class="prob-wrap" tabindex="0" aria-describedby="probTip"><div class="prob" id="prob">79%</div><span class="i prob-info" data-i="info"></span><div class="tip" role="tooltip" id="probTip"></div></div>
               <div>
@@ -482,7 +482,7 @@
               <span class="tick" style="left:40%">rule-in 40%</span>
             </div>
             <div class="scale-legend"><span>0%</span><span>100%</span></div>
-            <div class="meta">Uses data from the first 6 h after presentation. Logistic model trained on GEMINI-Vital. Validation AUROC <b>—</b> · Brier <b>—</b>. Thresholds set on validation: rule-out keeps ≥98% sensitivity, rule-in ≥95% specificity.</div>
+            <div class="meta">Uses data from the first 6 h after presentation. Logistic model trained on GEMINI-Vital. Validation AUROC <b id="mAuroc">—</b> · Brier <b id="mBrier">—</b>. Thresholds set on validation: rule-out keeps ≥98% sensitivity, rule-in ≥95% specificity.</div>
           </section>
 
           <section class="card" aria-labelledby="drvH">
@@ -649,9 +649,10 @@
 
         <div class="col3">
           <section class="card">
-            <h2><span class="hi"><span class="i" data-i="file"></span></span>Admission note <span class="r">source</span></h2>
+            <h2><span class="hi"><span class="i" data-i="file"></span></span>Admission note <span class="r"><button class="btn" id="extractBtn" style="min-height:32px;padding:4px 10px"><span class="i" data-i="chip"></span>Extract with Cohere</button></span></h2>
             <div class="legend"><span><mark class="ext">teal</mark> extracted for the model</span><span><mark class="neg">amber</mark> negated finding</span></div>
-            <div class="note-src"><h4>History of presenting illness</h4>Mr. Shah is a 64-year-old man presenting with acute onset of <mark id="src-arrive" class="ext">shortness of breath</mark> and <mark class="ext">profuse sweating</mark> that began approximately 3 hours prior to presentation while <mark class="ext">walking to his car</mark>. He reports associated <mark class="ext">nausea</mark> and <mark class="ext">lightheadedness</mark> but <mark id="src-sym" class="neg">denies chest pain or pressure</mark>. Over the preceding week, he has experienced increasing <mark class="ext">fatigue</mark> and <mark class="ext">exertional dyspnea</mark>.
+            <div id="extractOut" style="display:none;font-size:13px;color:var(--ink-2);background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:8px 12px;margin-bottom:10px"></div>
+            <div class="note-src" id="noteSrc"><h4>History of presenting illness</h4>Mr. Shah is a 64-year-old man presenting with acute onset of <mark id="src-arrive" class="ext">shortness of breath</mark> and <mark class="ext">profuse sweating</mark> that began approximately 3 hours prior to presentation while <mark class="ext">walking to his car</mark>. He reports associated <mark class="ext">nausea</mark> and <mark class="ext">lightheadedness</mark> but <mark id="src-sym" class="neg">denies chest pain or pressure</mark>. Over the preceding week, he has experienced increasing <mark class="ext">fatigue</mark> and <mark class="ext">exertional dyspnea</mark>.
 
 He <mark class="neg">denies fever, cough, orthopnea, leg swelling</mark>, or recent infectious symptoms. He has <mark class="neg">no known history of myocardial infarction or coronary revascularization</mark>.
 <h4>Past medical history</h4><mark id="src-pmh" class="ext">Type 2 diabetes mellitus</mark>, diagnosed 15 years ago · <mark class="ext">Chronic kidney disease, stage G3b</mark> (baseline creatinine 160–180 µmol/L) · <mark class="ext">Hypertension</mark> · <mark class="ext">Dyslipidemia</mark> · <mark class="ext">Peripheral arterial disease</mark> · <mark class="ext">Obesity</mark> · <mark class="ext">Obstructive sleep apnea</mark> on CPAP · <mark class="ext">Gastroesophageal reflux disease</mark>
@@ -814,13 +815,81 @@ He <mark class="neg">denies fever, cough, orthopnea, leg swelling</mark>, or rec
   hydrate();
   const RULE_OUT = 0.03, RULE_IN = 0.40;
 
-  // ---- illustrative stand-in for predict(): replace with a call to your /predict endpoint ----
+  // ---- backend connection ----
+  // Served by the backend (http://localhost:8000/) the API is same-origin; opened as a file it defaults to
+  // localhost:8000. Override with ?api=http://host:port
+  const API = (new URLSearchParams(location.search).get("api") || (location.protocol.startsWith("http") ? location.origin : "http://localhost:8000")).replace(/\/$/, "");
+  async function api(path, body){
+    const r = await fetch(API + path, body === undefined ? {} : {method:"POST", headers:{"content-type":"application/json"}, body: JSON.stringify(body)});
+    if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || `HTTP ${r.status}`);
+    return r.json();
+  }
+
+  // ---- local estimate, shown only while the backend or the model file is unavailable ----
   const sig = z => 1 / (1 + Math.exp(-z));
   function score(peakTrop, rising){
     const z = -3.675 + 2.2 * Math.log10(Math.max(peakTrop, 0.1)) + (rising ? 0.35 : 0);
     return { p: sig(z), lo: sig(z - 0.35), hi: sig(z + 0.32) };
   }
-  const state = { trop0: 185, trop3: null, whatIf: null };
+  // base = the /predict body without troponin (ClinicalInput in backend/schemas.py). Replaced by /extract.
+  const state = { trop0: 185, trop3: null, whatIf: null, base: {
+    age: 64, sex: "M",
+    comorbidities: ["Diabetes", "Chronic kidney disease", "Peripheral vascular disease"],
+    prior_ischemic_heart_disease: false,
+    ecg: {st_elevation: false, st_depression: false, t_inverted: true, q_pathological: true},
+    symptoms: {chest_discomfort: false, radiation: false, sweating: true, cough_or_fever: false},
+    resp_rate_first: 24 } };
+  function caseInput(){
+    const repeat = state.whatIf ?? state.trop3;
+    const troponin = state.trop0 == null ? [] : state.trop3 == null ? [state.whatIf ?? state.trop0] : [state.trop0, repeat];
+    return {...state.base, troponin_ng_l: troponin};
+  }
+
+  // live.status: "connecting" | "ready" (real model) | "pending" (backend up, no model file) | "offline"
+  const live = { status: "connecting", key: null, resp: null, timer: null, seq: 0 };
+  function requestPrediction(input, key){
+    clearTimeout(live.timer);
+    live.timer = setTimeout(async () => {
+      const seq = ++live.seq;
+      try {
+        const resp = await api("/predict", input);
+        if (seq !== live.seq) return;
+        live.status = resp.model_status; live.resp = resp; live.key = key;
+      } catch (e) {
+        if (seq !== live.seq) return;
+        live.status = "offline"; live.resp = null; live.key = key;
+      }
+      render();
+    }, 120);
+  }
+
+  const FEATURE = {   // model feature -> how to show it and where it comes from in the note
+    trop_log_max: ["drop", "Peak hs-troponin I", "trop"], trop_abs_log_change: ["drop", "Troponin change", "trop"],
+    trop_measured: ["drop", "Troponin measured", "trop"], trop_repeated: ["drop", "Troponin repeated", "trop"],
+    trop_log_first: ["drop", "First hs-troponin I", "trop"],
+    ecg_done: ["wave", "ECG done", "src-ecg"], ecg_st_elevation: ["wave", "ECG: ST elevation", "src-ecg"],
+    ecg_st_depression: ["wave", "ECG: ST depression", "src-ecg"], ecg_t_inverted: ["wave", "ECG: T-wave inversion", "src-ecg"],
+    ecg_q_pathological: ["wave", "ECG: pathological Q waves", "src-ecg"],
+    cm_count: ["clip", "Number of recorded conditions", "src-pmh"], cm_ckd: ["clip", "Chronic kidney disease", "src-pmh"],
+    cm_diabetes: ["clip", "Diabetes", "src-pmh"], cm_heart_failure: ["clip", "Heart failure", "src-pmh"],
+    hx_ischemic_heart_disease: ["clip", "Prior ischemic heart disease", "src-pmh"],
+    sx_chest_discomfort: ["wind", "Chest discomfort", "src-sym"], sx_radiation: ["wind", "Pain radiation", "src-sym"],
+    sx_sweating: ["wind", "Sweating", "src-arrive"], sx_cough_fever: ["wind", "Cough or fever", "src-sym"],
+    resp_rate_first: ["heart", "Respiratory rate", "src-bp"], age: ["user", "Age", "src-arrive"], male: ["user", "Sex", "src-arrive"],
+  };
+  const YESNO = /^(trop_measured|trop_repeated|ecg_|cm_ckd|cm_diabetes|cm_heart_failure|hx_|sx_)/;
+  function liveDrivers(resp){
+    const max = Math.max(...resp.contributions.map(c => Math.abs(c.log_odds)), 0.01);
+    return resp.contributions.slice(0, 6).map(c => {
+      const [icon, name, src] = FEATURE[c.feature] || ["chip", c.feature, null];
+      const val = c.feature.startsWith("trop_log") ? `${Math.round(10 ** c.value)} ng/L`
+        : c.feature === "trop_abs_log_change" ? `×${(10 ** c.value).toFixed(2)} between results`
+        : c.feature === "male" ? (c.value ? "male" : "female")
+        : YESNO.test(c.feature) ? (c.value ? "yes" : "no") : String(c.value);
+      return {src: src === "trop" ? (state.trop3 ? "src-trop3" : "src-trop0") : src, icon, name,
+              val: val + (resp.imputed.includes(c.feature) ? " (typical value used)" : ""), w: Math.abs(c.log_odds) / max * 0.9, up: c.log_odds >= 0};
+    });
+  }
 
   function drivers(peak, rising){
     const t = Math.log10(Math.max(peak,0.1));
@@ -836,9 +905,18 @@ He <mark class="neg">denies fever, cough, orthopnea, leg swelling</mark>, or rec
   function render(){
     const peak = state.whatIf ?? Math.max(state.trop0, state.trop3 ?? 0);
     const rising = state.whatIf == null && state.trop3 && state.trop3 > state.trop0;
-    const r = score(peak, rising), pct = x => Math.round(x*100);
+    const input = caseInput(), key = JSON.stringify(input);
+    if (live.key !== key) requestPrediction(input, key);            // re-renders when the answer arrives
+    const real = live.key === key && live.status === "ready" ? live.resp : null;
+    const pct = x => Math.round(x*100);
+    const r = real ? { p: real.probability, lo: real.probability, hi: real.probability } : score(peak, rising);
+    const tag = $("#srcTag"), waiting = live.key !== key || live.status === "connecting";
+    tag.className = "tag " + (real ? "model" : "warn");
+    tag.textContent = real ? "Live model" : waiting ? "Connecting…" : live.status === "pending" ? "Illustrative · model file not loaded" : "Illustrative · backend offline";
+    tag.title = real ? `Scored by ${API}/predict using ${real.model.source}` : `Not from the trained model. Backend: ${API}`;
+    if (real && real.model.training.oof_auroc) { $("#mAuroc").textContent = real.model.training.oof_auroc; $("#mBrier").textContent = real.model.training.oof_brier; }
     $("#prob").textContent = pct(r.p) + "%";
-    $("#range").textContent = `90% range ${pct(r.lo)}–${pct(r.hi)}%`;
+    $("#range").textContent = real ? (real.prevalence ? `Average ED patient: ${(real.prevalence*100).toFixed(1)}%` : "Model estimate") : `90% range ${pct(r.lo)}–${pct(r.hi)}%`;
     $("#pin").style.left = (r.p*100) + "%";
     $("#ci").style.left = (r.lo*100) + "%"; $("#ci").style.width = ((r.hi-r.lo)*100) + "%";
     const band = $("#band");
@@ -846,8 +924,9 @@ He <mark class="neg">denies fever, cough, orthopnea, leg swelling</mark>, or rec
     band.firstElementChild.innerHTML = ic(r.p >= RULE_IN ? "up" : r.p < RULE_OUT ? "down" : "alert");
     $("#bandText").textContent = r.p >= RULE_IN ? "High · rule-in zone" : r.p < RULE_OUT ? "Low · rule-out zone" : "Intermediate · observe";
     $("#whatifTag").style.display = state.whatIf == null ? "none" : "inline-block";
-    $("#drivers").innerHTML = drivers(peak, rising).map(d => `
-      <div class="drv ${d.up?'up':'down'}" data-src="${d.src}" tabindex="0" role="button" title="Show in admission note">
+    $("#drivers").innerHTML = (real ? liveDrivers(real) : drivers(peak, rising)).map(d => `
+
+      <div class="drv ${d.up?'up':'down'}" ${d.src ? `data-src="${d.src}"` : ""} tabindex="0" role="button" title="Show in admission note">
         <span class="di" aria-hidden="true">${ic(d.icon)}</span>
         <span class="name">${d.name}<span class="srclink">View in note →</span></span>
         <span class="bar" role="img" aria-label="${d.up?'raises':'lowers'} risk, strength ${d.w.toFixed(2)}"><i style="width:${Math.min(100, d.w*110)}%"></i></span>
@@ -856,7 +935,7 @@ He <mark class="neg">denies fever, cough, orthopnea, leg swelling</mark>, or rec
     $("#mostChange").textContent = state.trop3 ? "nothing pending; estimate is stable" : "repeat hs-troponin (pending)";
     $("#riskCard").dataset.band = r.p >= RULE_IN ? "high" : r.p < RULE_OUT ? "low" : "mid";
     const n = Math.round(r.p * 100);
-    $("#probTip").innerHTML = `<b>About ${n} in 100</b> patients with findings like these would have an acute MI.<br><span>Model estimate · 90% range ${pct(r.lo)}–${pct(r.hi)}%</span>`;
+    $("#probTip").innerHTML = `<b>About ${n} in 100</b> patients with findings like these would have an acute MI.<br><span>${real ? "Estimate from the trained model" + (real.imputed.length ? " · typical values used for: " + real.imputed.join(", ") : "") : "Illustrative estimate, not from the trained model"}</span>`;
     renderTimeline(pct(r.p));
   }
 
@@ -917,6 +996,26 @@ He <mark class="neg">denies fever, cough, orthopnea, leg swelling</mark>, or rec
   // ---- what-if ----
   $("#wi").oninput = e => { state.whatIf = +e.target.value; $("#wiVal").textContent = e.target.value + " ng/L"; render(); };
   $("#resetWI").onclick = () => { state.whatIf = null; const v = Math.max(state.trop0, state.trop3 ?? 0); $("#wi").value = v; $("#wiVal").textContent = v + " ng/L"; render(); };
+
+  // ---- extract the note with Cohere, then score what it found ----
+  $("#extractBtn").onclick = async () => {
+    const btn = $("#extractBtn"), out = $("#extractOut"), label = btn.innerHTML;
+    btn.disabled = true; btn.textContent = "Extracting… (about 30 s)";
+    try {
+      const d = await api("/extract", {note_text: $("#noteSrc").textContent});
+      const {troponin_ng_l: trop, ...base} = d.model_input;
+      state.base = base; state.trop0 = trop[0] ?? null; state.trop3 = trop.length > 1 ? trop[trop.length - 1] : null; state.whatIf = null;
+      if (trop.length){ const v = Math.max(...trop); $("#wi").value = v; $("#wiVal").textContent = v + " ng/L"; }
+      const esc = t => String(t).replace(/</g, "&lt;");
+      out.style.display = "block";
+      out.innerHTML = `<b>${d.extraction.facts.length} facts extracted</b>, ${d.extraction.rejected.length} rejected by the quote check. Model inputs now come from the note: troponin ${trop.join(" → ") || "not measured"} ng/L; ${base.comorbidities.length} counted conditions (${esc(base.comorbidities.join(", ")) || "none"}).`
+        + (d.mapping_notes.length ? `<br><b>To confirm:</b> ${d.mapping_notes.map(esc).join(" · ")}` : "");
+      render(); toast("Note extracted. The estimate now uses the extracted facts.");
+    } catch (e) {
+      out.style.display = "block"; out.textContent = `Extraction failed: ${e.message}. Is the backend running at ${API}?`;
+    }
+    btn.disabled = false; btn.innerHTML = label;
+  };
 
   // ---- copilot ask (canned) ----
   const answers = {
