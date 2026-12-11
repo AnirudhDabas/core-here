@@ -124,7 +124,9 @@ def history(patient_id: str, source: Optional[str] = None, use_cache: bool = Tru
     items.sort(key=lambda i: order[i.kind])
     if not items:
         warnings.append(f"no chart record found for patient id {patient_id!r}")
+    gender = next((r.get("gender") for r in resources if r["resourceType"] == "Patient"), None)
     result = ChartHistory(patient_id=patient_id, transport=transport, fictional=_is_fictional(resources),
+                          sex={"male": "M", "female": "F"}.get(gender),
                           items=items, warnings=warnings)
     if use_cache and transport == source:
         _cache[patient_id] = result

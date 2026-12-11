@@ -45,8 +45,8 @@ function driversMarkup(p) {
 
 function voiceHandoverMarkup(p) {
   const draft = p.voiceAssessment;
-  let body = p.confirmed ? '<button type="button" class="button small" id="retryVoiceHandover">Build evidence-linked assessment</button>' :
-    '<p>Confirm the chart to build an evidence-linked assessment.</p>';
+  let body = p.confirmed ? '<button type="button" class="button small" id="retryVoiceHandover">Prepare assessment</button>' :
+    '<p>Confirm the admission chart to prepare the assessment.</p>';
   if (draft?.case_revision === p.revision) {
     const entries = new Map((draft.result?.passages ?? draft.passages ?? []).map(item => [item.id, item]));
     const facts = new Map(factsOf(p).map(fact => [fact.id, fact]));
@@ -72,20 +72,21 @@ function voiceHandoverMarkup(p) {
     if (!pending && diff?.changed_items.length) body += `<details><summary>Changes in this revision</summary><ul>${diff.changed_items.map(item => `<li>${escapeHtml(item.after?.title ?? item.before?.title)} · ${escapeHtml(item.why)}</li>`).join('')}</ul></details>`;
     if (!pending && diff?.unresolved_information.length) body += `<div class="review-item"><h3>Unresolved information</h3><ul>${diff.unresolved_information.map(message => `<li>${escapeHtml(message)}</li>`).join('')}</ul></div>`;
   }
-  return `<section class="panel" id="voiceAssessment"><div class="panel-head"><h2>Evidence-linked assessment</h2></div><div class="card-body">${body}</div></section>`;
+  return `<section class="panel" id="voiceAssessment"><div class="panel-head"><h2>Clinical assessment</h2></div><div class="card-body">${body}</div></section>`;
 }
 
 function renderAssessment(p) {
   const reviewed = p.reviewedRevision === p.revision, a = latestModelAssessment(p), resp = workspaceModelStatus === 'ready' ? p.prediction : null, current = scoreIsCurrent(p), rejected = p.extraction?.rejected?.length || 0;
-  const estimate = a && resp?.model_status === 'ready' ? `The model estimates a ${pct(a.probability, 1)} probability of MI at presentation${a.interval ? ` (${Math.round(a.interval.level * 100)}% interval ${pct(a.interval.low)} to ${pct(a.interval.high)})` : ''}, which is ${timesAverage(a.probability, a.prevalence)} the group average of ${pct(a.prevalence, 1)}.${current ? '' : ' The chart has changed since; confirm it to rescore.'}` : riskStateText(p)?.[1] ?? 'No estimate yet. Confirm the chart to score this patient.';
+  const estimate = a && resp?.model?.kind === 'mock' ? `Illustrative prediction · ${pct(a.probability, 1)} from the development model.` : a && resp?.model_status === 'ready' ? `The model estimates a ${pct(a.probability, 1)} probability of MI at presentation${a.interval ? ` (${Math.round(a.interval.level * 100)}% interval ${pct(a.interval.low)} to ${pct(a.interval.high)})` : ''}, which is ${timesAverage(a.probability, a.prevalence)} the group average of ${pct(a.prevalence, 1)}.${current ? '' : ' The chart has changed since; confirm it to rescore.'}` : riskStateText(p)?.[1] ?? 'No estimate yet. Confirm the chart to score this patient.';
   $('#patientContent').innerHTML = `${flowBanner(p)}<div class="workspace-grid"><div class="stack">${!p.confirmed ? '<div class="warning-box">Chart confirmation needed. Review the extracted facts before completing your assessment. <button class="text-button" data-go="chart">Review chart →</button></div>' : ''}<section class="panel"><div class="panel-head"><div><h2>Assessment workspace</h2><p>Clinician review and unresolved information</p></div><span class="badge ${reviewed ? 'low' : 'neutral'}">${reviewed ? 'Reviewed' : 'Awaiting review'}</span></div><div class="card-body">
   <div class="review-item"><h3>Model estimate</h3><p>${escapeHtml(estimate)}</p>${resp?.model ? `<span class="pill">${escapeHtml(resp.model.name)} · ${resp.model.n_features} inputs · first ${resp.model.window_hours} h</span>` : ''}</div>
   <div class="review-item"><h3>Information to reconcile</h3><p>${p.extraction ? `${factsOf(p).length} facts were kept from the notes${rejected ? ` and ${rejected} drafted fact${rejected > 1 ? 's were' : ' was'} rejected by the quote check` : ''}. ${(resp?.imputed || []).length ? 'Inputs the model did not have: ' + escapeHtml(resp.imputed.map(f => FEATURE_LABELS[f] || f).join(', ')) + '.' : ''}` : 'The chart has not been pulled.'}</p><button class="text-button" data-go="chart" style="margin-top:10px">Inspect chart & sources →</button></div>
   <div class="review-item"><h3>Disagree with the estimate?</h3><p>Record your own assessment and the reason. It is kept beside the model’s output on the timeline and never overwrites it.</p><button class="button small" id="recordOwn" style="margin-top:10px">Record my assessment</button></div>
   <details style="margin-top:20px"><summary>How likelihood categories work</summary><div class="details-body">The estimate is this patient’s own probability. Low, Intermediate and High appear only once cut-offs are set on the Settings page, either as multiples of the group average or as fixed percentages. A low estimate does not establish a rule-out decision.</div></details></div>
   <div class="approval"><label><input type="checkbox" id="reviewCheck" ${reviewed ? 'checked' : ''} ${!p.confirmed ? 'disabled' : ''}><span>I have reviewed the chart, the estimate and its limitations. This records my review, not a diagnosis or an order.</span></label><div class="editor-actions" style="margin-top:0"><button class="button primary" id="reviewAssessment" ${!p.confirmed || reviewed ? 'disabled' : ''}>${reviewed ? 'Reviewed' : 'Mark workspace reviewed'}</button><button class="button" id="completeEncounter" ${!reviewed || !p.notes.length || p.completed ? 'disabled' : ''}>${p.completed ? 'Encounter saved ✓' : 'Save encounter'}</button></div><p class="muted" style="font-size:10px;margin-top:12px">A saved encounter requires a note and review of the current assessment. New information requires renewed review.</p></div></section></div><div class="stack">${riskCard(p)}${workflow(p)}</div></div>`;
-  $('#recordOwn').onclick = () => { setTab('overtime'); openTemporalEntry(p, 'assessment'); };
-  $('#patientContent .workspace-grid > .stack').insertAdjacentHTML('beforeend', voiceHandoverMarkup(p));
+  $('#recordOwn').onclick = () => { setTab('overtime'); renderOverTime(p); openTemporalEntry(p, 'assessment'); };
+  $('#patientContent .workspace-grid > .stack').insertAdjacentHTML('afterbegin', voiceHandoverMarkup(p));
+  mountGuidelines(p);
   if ($('#retryVoiceHandover')) $('#retryVoiceHandover').onclick = () => retryVoiceAssessment(p);
   if ($('#cancelVoiceHandover')) $('#cancelVoiceHandover').onclick = () => cancelVoiceAssessment(p);
   $('#reviewAssessment').onclick = () => {
@@ -124,7 +125,7 @@ function renderSettings() {
       ${settings.setAt ? `<p class="muted" style="font-size:11px">Last saved ${new Date(settings.setAt).toLocaleString()}${settings.setBy ? ' · ' + escapeHtml(settings.setBy) : ''}. Stored in this browser only.</p>` : ''}</form></section>
     <section class="panel"><div class="panel-head"><div><h2>Preview on current patients</h2><p>How the cut-offs being edited would label each scored patient</p></div></div><div id="cutoffPreview"></div></section></div>
     <div class="stack"><section class="panel"><div class="panel-head"><div><h2>Reference group</h2><p>What “average” means here</p></div></div><div class="card-body">${ref === null ? '<p class="tool-hint" style="margin-top:0">Loading from the backend…</p>' : ref.error ? `<p class="time-alert">${escapeHtml(ref.error)}</p>` : model ? `<div class="data-row"><span>Group average (MI rate in training data)</span><strong>${pct(prev, 1)}</strong></div><div class="data-row"><span>Model</span><strong>${escapeHtml(model.name)}</strong></div><div class="data-row"><span>Model file</span><strong>${escapeHtml(model.source)}</strong></div>${Object.entries(model.training || {}).filter(([, v]) => typeof v !== 'object').map(([k, v]) => `<div class="data-row"><span>${escapeHtml(k.replace(/_/g, ' '))}</span><strong>${escapeHtml(typeof v === 'number' ? numberLabel(v) : v)}</strong></div>`).join('')}<p class="tool-hint">Cut-offs as percentiles (for example “higher than 95% of patients”) or averages for a subgroup need the distribution of model scores. The model file does not carry it; it would have to be exported from the training notebook as summary numbers.</p>` : '<p class="time-alert">The backend has no model file loaded, so the group average is unknown. Relative cut-offs cannot be applied until it is.</p>'}</div></section>
-    <section class="panel"><div class="panel-head"><div><h2>Connections</h2><p>${escapeHtml(API)}</p></div></div><div class="card-body">${health ? [['Model', health.model_status === 'ready' ? 'Loaded' : 'No model file'], ['Cohere (extraction)', health.cohere_configured ? 'Key configured' : 'No key'], ['Exa (evidence search)', health.exa_configured ? 'Key configured' : 'No key'], ['Chart history', health.chart_source ? 'FHIR via ' + (health.chart_source === 'mcp' ? 'MCP server' : 'local store') : 'Not available in this backend']].map(([k, v]) => `<div class="data-row"><span>${k}</span><strong>${v}</strong></div>`).join('') : `<p class="tool-hint" style="margin-top:0">${ref?.error ? 'Not connected.' : 'Checking…'}</p>`}</div></section></div></div>`;
+    <section class="panel"><div class="panel-head"><div><h2>Connections</h2><p>${escapeHtml(API)}</p></div></div><div class="card-body">${health ? [['Model', health.model_status === 'ready' ? 'Loaded' : 'No model file'], ['Cohere (extraction)', health.cohere_configured ? 'Key configured' : 'No key'], ['CCS retrieval', health.cohere_configured ? 'Cohere configured' : 'Cohere key needed'], ['Chart history', health.chart_source ? 'FHIR via ' + (health.chart_source === 'mcp' ? 'MCP server' : 'local store') : 'Not available in this backend']].map(([k, v]) => `<div class="data-row"><span>${k}</span><strong>${v}</strong></div>`).join('') : `<p class="tool-hint" style="margin-top:0">${ref?.error ? 'Not connected.' : 'Checking…'}</p>`}</div></section></div></div>`;
     const form = $('#settingsForm');
     const read = () => { const d = new FormData(form), n = k => d.get(k) === '' ? null : Number(d.get(k)); draft.low = n('low'); draft.high = n('high'); draft.setBy = d.get('setBy').trim(); };
     const preview = () => {
@@ -143,4 +144,46 @@ function renderSettings() {
   if (settingsRef === null || settingsRef.error) {
     Promise.all([api('/health'), api('/predict', {})]).then(([health, baseline]) => { settingsRef = {health, baseline: baseline.model_status === 'ready' ? baseline : null}; }, e => { settingsRef = {error: e.message}; }).then(() => { if (view === 'settings') paint(); });
   }
+}
+
+function mountGuidelines(p) {
+  const host = document.createElement('section');
+  host.className = 'panel';
+  host.dataset.guidelineReview='';
+  host.innerHTML = '<div class="panel-head"><h2>CCS guideline passages</h2><button class="button small">Find passages</button></div><div class="card-body" aria-live="polite"></div>';
+  document.querySelector('#patientContent .workspace-grid > .stack').append(host);
+  const button = host.querySelector('button'), body = host.querySelector('.card-body');
+  button.disabled = !p.confirmed || !p.input;
+  body.textContent = button.disabled ? 'Confirm the chart to find related passages.' : 'Uses the confirmed findings and the current model estimate when available.';
+  button.onclick = async () => {
+    button.disabled = true;
+    body.textContent = 'Finding relevant passages…';
+    try {
+      const result = await api('/evidence/search', {question:'Which CCS guideline passages apply to these findings?', model_input:p.input, facts:factsOf(p), top_n:5});
+      if (!host.isConnected) return;
+      body.replaceChildren();
+      const draftButton = document.createElement('button');
+      draftButton.className='button primary'; draftButton.textContent='Draft review questions';
+      const draftBody = document.createElement('div');
+      body.append(draftButton,draftBody);
+      draftButton.onclick=async()=>{
+        draftButton.disabled=true; draftBody.textContent='Preparing source-linked questions…';
+        try {
+          const draft=await api('/review/draft',{facts:factsOf(p),passages:result.passages});
+          if(!host.isConnected)return;
+          draftBody.innerHTML=draft.items.length?draft.items.map(item=>`<article class="review-item"><small>For physician review</small><h3>${escapeHtml(item.review_question)}</h3><p>${escapeHtml(item.why_it_applies)}</p><details><summary>Evidence and uncertainty</summary>${item.fact_ids.map(id=>factsOf(p).find(f=>f.id===id)).filter(Boolean).map(f=>`<blockquote>${escapeHtml(f.source_text)}</blockquote>`).join('')}${item.passage_ids.map(id=>result.passages.find(s=>s.id===id)).filter(Boolean).map(s=>`<blockquote>${escapeHtml(s.text)} <a href="${escapeHtml(s.url)}" target="_blank" rel="noopener">Source</a></blockquote>`).join('')}<p>${escapeHtml(item.unresolved.join(' · '))}</p></details></article>`).join(''):'No supported questions returned.';
+        } catch(error){draftBody.textContent=error.message;} finally{draftButton.disabled=false;}
+      };
+      for (const passage of result.passages) {
+        const article = document.createElement('article'), link = document.createElement('a'), excerpt = document.createElement('p');
+        article.className = 'review-item';
+        link.textContent = passage.title; link.href = passage.url; link.target = '_blank'; link.rel = 'noopener';
+        excerpt.textContent = passage.text;
+        article.append(link, excerpt); body.append(article);
+      }
+      const details=document.createElement('details'), summary=document.createElement('summary'), text=document.createElement('p');
+      summary.textContent='Retrieval query'; text.textContent=result.query; details.append(summary,text); body.append(details);
+    } catch (error) { body.textContent = error.message; }
+    finally { button.disabled=false; }
+  };
 }

@@ -131,8 +131,9 @@ function announceNewResults() {
   return count;
 }
 function tickRoster() {
-  if (view === 'patients' && !selectedId && document.getElementById('directoryRows')) renderRows();
+  if (view === 'patients' && !selectedId && document.getElementById('directoryRows') && !document.activeElement?.matches?.('[data-care-status]')) renderRows();
   announceNewResults();
+  queueWatch();
 }
 setInterval(tickRoster, 30000);
 
@@ -175,6 +176,110 @@ function nextAction(p, h) {
 function actionMarkup(p, h) {
   const a = nextAction(p, h), icon = {now: '!', soon: '◷', wait: '·', info: '', done: '✓'}[a.urgency];
   return `<button class="next-action ${a.urgency}" data-open="${escapeHtml(p.id)}" data-tab="${a.tab}">${a.urgency === 'info' ? '<span class="spinner" aria-hidden="true"></span>' : `<span class="na-icon" aria-hidden="true">${icon}</span>`}<span>${escapeHtml(a.label)}</span><span class="na-go" aria-hidden="true">→</span></button>`;
+}
+
+/* ---- Care status: where each patient is in their ED course ----
+   The board suggests a status from the results it can see; anyone on the care team can set one instead.
+   A status someone set stays until they change it or switch back to automatic. */
+const CARE_STATUSES = [
+  ['workup', 'Awaiting work-up', 'neutral'], ['pending', 'Pending results', 'amber'],
+  ['monitoring', 'Under monitoring', 'blue'], ['stable', 'Stable', 'green'],
+  ['consult', 'Cardiology consult', 'violet'], ['cathlab', 'Cath lab activated', 'red'],
+  ['admit', 'Admitted', 'blue'], ['discharge', 'Ready for discharge', 'green'],
+];
+const careStatusInfo = id => CARE_STATUSES.find(s => s[0] === id) || CARE_STATUSES[0];
+function autoCareStatus(p, h) {
+  if (busy.has(p.id)) return {id: 'workup', why: 'Chart being pulled'};
+  if (!p.extraction) return {id: 'workup', why: 'Chart not pulled yet'};
+  if (!p.confirmed) return {id: 'workup', why: 'Chart facts not confirmed'};
+  const r = repeatStatus(p, h), a = visibleAssessment(p, h), c = a ? assessmentCategory(a) : null;
+  if (r.state === 'overdue') return {id: 'pending', why: 'Repeat troponin overdue'};
+  if (r.state === 'due') return {id: 'pending', why: `Repeat troponin due in ${minutesLabel(r.dueIn)}`};
+  if (r.state === 'none') return {id: 'pending', why: 'No troponin on the chart'};
+  if (!a) return {id: 'pending', why: 'Not scored yet'};
+  if (c === 'high' || c === 'intermediate') return {id: 'monitoring', why: `${categoryText[c]} on the model estimate`};
+  if (r.state === 'missed') return {id: 'monitoring', why: 'Troponin not repeated within 6 h'};
+  if (c === 'low' && r.state === 'done') return {id: 'stable', why: 'Low likelihood, serial troponins resulted'};
+  return {id: 'monitoring', why: 'Assessment in progress'};
+}
+function careStatus(p, h) {
+  const auto = autoCareStatus(p, h);
+  if (!p.careStatus?.id) return {...auto, manual: false, auto};
+  const at = Date.parse(p.careStatus.at);
+  const newer = visibleTroponins(p, h).some(o => p.seen && !p.seen.tropIds.includes(o.id)) || rosterFlag(p, h)?.kind === 'new';
+  return {id: p.careStatus.id, manual: true, auto, newer,
+    why: `${p.careStatus.via ? 'Approved from ' + p.careStatus.via : 'Set by team'}${Number.isFinite(at) ? ' · ' + new Date(at).toLocaleTimeString([], {hour: 'numeric', minute: '2-digit'}) : ''}`};
+}
+function setCareStatus(p, id, {via = null} = {}) {
+  if (!p) return;
+  const h = elapsedHours(p), at = new Date(nowMs()).toISOString();
+  if (id === 'auto') delete p.careStatus;
+  else p.careStatus = {id, at, ...(via ? {via} : {})};
+  p.careStatusLog = [...(p.careStatusLog || []), {id, auto: autoCareStatus(p, h).id, at, hour: h, ...(via ? {via} : {})}];
+  persist();
+}
+const timeLabel = iso => { const t = Date.parse(iso); return Number.isFinite(t) ? new Date(t).toLocaleTimeString([], {hour: 'numeric', minute: '2-digit'}) : ''; };
+
+/* Status changes, newest first. */
+function careHistoryMarkup(p, limit = 6) {
+  const log = (p.careStatusLog || []).slice().reverse();
+  if (!log.length) return '<p class="tool-hint cs-empty">No changes yet. The board sets the status from results until someone on the care team changes it.</p>';
+  const items = log.slice(0, limit).map(e => {
+    const [, label, tone] = careStatusInfo(e.id === 'auto' ? e.auto : e.id);
+    const what = e.id === 'auto' ? `Back to automatic · ${escapeHtml(label)}` : `Set to ${escapeHtml(label)}`;
+    return `<li><span class="cs-hist-dot ${tone}" aria-hidden="true"></span><div><strong>${what}</strong><small>${timeLabel(e.at)}${Number.isFinite(e.hour) ? ' · ' + minutesLabel(e.hour) + ' after arrival' : ''}${e.via ? ' · approved from ' + escapeHtml(e.via) : ''}</small></div></li>`;
+  }).join('');
+  return `<ol class="cs-history">${items}</ol>${log.length > limit ? `<p class="tool-hint">${log.length - limit} earlier change${log.length - limit > 1 ? 's' : ''} not shown.</p>` : ''}`;
+}
+function careStatusPanel(p, {history = true, title = 'Care status'} = {}) {
+  const h = elapsedHours(p), s = careStatus(p, h), autoLabel = careStatusInfo(s.auto.id)[1];
+  const differs = s.manual && s.auto.id !== s.id;
+  return `<section class="panel care-panel"><div class="panel-head"><div><h2>${title}</h2><p>${s.manual ? escapeHtml(s.why) : 'Suggested by the board from results so far'}</p></div>${careStatusMarkup(p, h, {compact: true})}</div><div class="card-body">
+    ${s.manual && !s.newer ? '' : `<p class="cs-why">${escapeHtml(s.newer ? 'A new result has come in since this was set. Check that it still applies.' : s.why + '.')}</p>`}
+    ${differs ? `<p class="tool-hint cs-suggest" style="${s.newer ? '' : 'margin-top:0'}">Board would suggest <strong>${escapeHtml(autoLabel)}</strong>: ${escapeHtml(s.auto.why.toLowerCase())}.</p>` : ''}
+    ${history ? `<p class="section-label">Changes</p>${careHistoryMarkup(p)}` : ''}
+    <p class="tool-hint">Status is a shared note for the care team. It does not place an order or record a diagnosis.</p></div></section>`;
+}
+/* Put the status where it helps on each tab of the patient record. */
+function mountCareStatus(p) {
+  const h = elapsedHours(p);
+  if (activeTab === 'summary') {
+    const reason = document.querySelector('#patientContent .summary-reason');
+    const s = careStatus(p, h);
+    reason?.insertAdjacentHTML('afterend', `<div class="summary-status"><span class="eyebrow">CARE STATUS</span>${careStatusMarkup(p, h, {compact: true})}<span class="ss-why">${escapeHtml(s.manual ? (s.newer ? 'New result since this was set' : s.why) : 'Auto · ' + s.why)}</span>${(p.careStatusLog || []).length ? `<button class="text-button" data-go="overtime">History →</button>` : ''}</div>`);
+    if (p.insight && !p.insight.loading) reason?.nextElementSibling?.insertAdjacentHTML('afterend', `<div class="summary-insight">${insightMarkup(p)}</div>`);
+  }
+  if (activeTab === 'assessment' || activeTab === 'encounter') {
+    const right = document.querySelector('#patientContent .notes-layout > .notes-column:last-child')
+      || document.querySelector('#patientContent .workspace-grid > .stack:last-child');
+    right?.insertAdjacentHTML('afterbegin', careStatusPanel(p, {history: activeTab === 'assessment', title: activeTab === 'encounter' ? 'Care status' : 'Care status & disposition'}));
+  }
+  if (activeTab === 'overtime') {
+    const right = document.querySelector('#patientContent .time-main-grid > .stack:last-child');
+    right?.insertAdjacentHTML('afterbegin', careStatusPanel(p, {title: 'Care status over time'}));
+  }
+  bindCareStatus(document.getElementById('main'), render);
+  bindInsights(document.getElementById('patientContent'), render);
+}
+function careStatusMarkup(p, h, {compact = false} = {}) {
+  const s = careStatus(p, h), [, label, tone] = careStatusInfo(s.id), autoLabel = careStatusInfo(s.auto.id)[1];
+  const options = `<option value="auto" ${s.manual ? '' : 'selected'}>Automatic: ${escapeHtml(autoLabel)}</option>
+    <optgroup label="Set status">${CARE_STATUSES.map(([id, l]) => `<option value="${id}" ${s.manual && s.id === id ? 'selected' : ''}>${escapeHtml(l)}</option>`).join('')}</optgroup>`;
+  const sub = s.manual ? (s.newer ? 'New result since this was set' : s.why) : 'Auto · ' + s.why;
+  return `<div class="care-status ${tone} ${s.manual ? 'manual' : 'auto'}${s.newer ? ' stale' : ''}" title="${escapeHtml(s.manual ? s.why + ' · board suggests: ' + autoLabel : 'Suggested by the board: ' + s.why + ' · click to set')}">
+    <label class="cs-pill"><span class="cs-dot" aria-hidden="true"></span><span class="cs-text">${escapeHtml(label)}</span><span class="cs-caret" aria-hidden="true">▾</span><select data-care-status="${escapeHtml(p.id)}" aria-label="Care status for ${escapeHtml(p.name)}: ${escapeHtml(label)}">${options}</select></label>
+    ${compact ? `<small class="cs-mini">${s.manual ? 'set by team' : 'auto'}</small>` : `<small class="cell-sub">${escapeHtml(sub)}</small>`}</div>`;
+}
+function bindCareStatus(root, onChange) {
+  root.querySelectorAll('[data-care-status]').forEach(sel => {
+    sel.closest('.care-status').addEventListener('click', e => e.stopPropagation());
+    sel.onchange = () => {
+      const p = patients.find(x => x.id === sel.dataset.careStatus);
+      setCareStatus(p, sel.value);
+      toast(sel.value === 'auto' ? `${p.name}: status back to automatic.` : `${p.name}: ${careStatusInfo(sel.value)[1]}.`);
+      onChange();
+    };
+  });
 }
 
 /* Board filters double as the summary counts at the top of the page. */
@@ -227,7 +332,7 @@ async function pullAllCharts() {
    The backend only sees this snapshot of what the board shows now; probabilities come from the trained model. */
 function boardSnapshot() {
   return patients.map(p => {
-    const h = elapsedHours(p), a = visibleAssessment(p, h), r = repeatStatus(p, h), f = rosterFlag(p, h), na = nextAction(p, h);
+    const h = elapsedHours(p), a = p.prediction?.model?.kind === 'mock' ? null : visibleAssessment(p, h), r = repeatStatus(p, h), f = rosterFlag(p, h), na = nextAction(p, h);
     const cat = a ? assessmentCategory(a) : null;
     const prev = p.seen?.probability ?? null;
     return {
@@ -240,8 +345,9 @@ function boardSnapshot() {
       troponins: visibleTroponins(p, h).map(o => ({value: o.value, hours: o.takenAt ?? o.availableAt ?? null})),
       repeat_troponin: {state: r.state || 'unknown', due_in_min: r.dueIn === undefined ? null : Math.round(r.dueIn * 60), estimate: !!r.estimate},
       ecg: p.input ? (p.input.ecg || null) : null, symptoms: p.input?.symptoms || null, comorbidities: p.input?.comorbidities || [],
-      top_drivers: p.prediction?.contributions ? groupedDrivers(p.prediction).slice(0, 3).map(d => d.label + (d.log_odds > 0 ? ' raises the estimate' : ' lowers the estimate')) : [],
+      top_drivers: p.prediction?.model?.kind !== 'mock' && p.prediction?.contributions ? groupedDrivers(p.prediction).slice(0, 3).map(d => d.label + (d.log_odds > 0 ? ' raises the estimate' : ' lowers the estimate')) : [],
       flag: f?.text || null, next_action: na.label, next_action_urgency: na.urgency,
+      care_status: careStatusInfo(careStatus(p, h).id)[1], care_status_set_by_team: !!p.careStatus?.id,
     };
   });
 }
@@ -299,24 +405,239 @@ async function generateHandoff() {
 /* ---- 2. Ask the board ---- */
 let askState = null;   // null | {question, loading} | {question, ...AskResponse} | {question, error}
 const askIds = () => (askState && askState.patient_ids?.length) ? new Set(askState.patient_ids) : null;
-async function askBoard(question) {
+async function askBoard(question, {voice = false} = {}) {
   question = question.trim();
   if (!question) return;
-  askState = {question, loading: true};
+  askState = {question, voice, loading: true};
   renderRows();
-  try { askState = {question, ...(await api('/board/ask', {patients: boardSnapshot(), question, as_of: clockLabel()}))}; }
+  try {
+    const r = await api('/board/ask', {patients: boardSnapshot(), question, as_of: clockLabel()});
+    askState = {question, voice, ...r, actions: (r.actions || []).map(a => { const p = patients.find(x => x.id === a.patient_id); return {...a, state: 'pending', from: p ? careStatusInfo(careStatus(p, elapsedHours(p)).id)[1] : ''}; })};
+  }
   catch (e) { askState = {question, error: e.message}; }
   renderRows();
 }
 function askMarkup() {
   if (!askState) return '';
   const s = askState;
-  if (s.loading) return `<div class="ask-result"><span class="spinner" aria-hidden="true"></span><span>Asking Cohere: “${escapeHtml(s.question)}”…</span></div>`;
+  if (s.loading) return `<div class="ask-result"><span class="spinner" aria-hidden="true"></span><span>${s.voice ? '🎙 Heard' : 'Asking Cohere'}: “${escapeHtml(s.question)}”…</span></div>`;
   if (s.error) return `<div class="ask-result error"><span>“${escapeHtml(s.question)}”: ${escapeHtml(s.error)}</span><button class="text-button" data-ask-clear>Clear</button></div>`;
   const names = s.patient_ids.map(id => patients.find(p => p.id === id)).filter(Boolean);
   const open = s.open_patient_id && patients.find(p => p.id === s.open_patient_id);
-  return `<div class="ask-result"><div class="ask-main"><span class="ask-q">“${escapeHtml(s.question)}”</span><p>${escapeHtml(s.answer)}</p>
+  return `<div class="ask-result"><div class="ask-main"><span class="ask-q">${s.voice ? '🎙 Heard: ' : ''}“${escapeHtml(s.question)}”</span><p>${escapeHtml(s.answer)}</p>${actionsMarkup(s.actions || [])}
       <div class="ask-chips">${names.map(p => `<button class="ask-chip" data-open-patient="${escapeHtml(p.id)}">${escapeHtml(p.name)}</button>`).join('')}${open ? `<button class="button small primary" data-open-patient="${escapeHtml(open.id)}">Open ${escapeHtml(open.name)} →</button>` : ''}</div>
       ${(s.tool_calls?.length || s.reasoning?.length) ? `<details class="ask-trace"><summary>How it answered</summary>${s.tool_calls.map(t => `<code>${escapeHtml(t)}</code>`).join('')}${(s.reasoning || []).map(r => `<p>${escapeHtml(r)}</p>`).join('')}</details>` : ''}</div>
     <div class="ask-side"><small>${names.length ? `Board filtered to ${names.length} patient${names.length > 1 ? 's' : ''}` : 'No patients matched'} · ${escapeHtml(s.model)}</small><button class="text-button" data-ask-clear>Clear</button></div></div>`;
+}
+
+
+/* ---- Agent actions: Ask the board proposes, a clinician approves ----
+   The agent can only queue proposals. Each one changes the record only when someone clicks Approve. */
+function actionsMarkup(actions) {
+  if (!actions.length) return '';
+  const pending = actions.filter(a => a.state === 'pending').length;
+  return `<div class="ask-actions"><div class="aa-head"><div><strong>Proposed action${actions.length > 1 ? 's' : ''}</strong><small>Nothing changes until you approve</small></div>${pending > 1 ? '<button class="button small primary" data-act-all>Approve all</button>' : ''}</div>${actions.map(actionCard).join('')}</div>`;
+}
+function actionCard(a) {
+  const p = patients.find(x => x.id === a.patient_id);
+  const name = escapeHtml(p?.name || a.patient_name);
+  let body;
+  if (a.type === 'set_status') {
+    const id = a.status === 'Automatic' ? null : CARE_STATUSES.find(x => x[1] === a.status)?.[0];
+    const now = a.from ?? (p ? careStatusInfo(careStatus(p, elapsedHours(p)).id)[1] : '');
+    const tone = id ? careStatusInfo(id)[2] : 'neutral';
+    body = `<div class="aa-what"><span class="aa-kind">Status</span><span><strong>${name}</strong>: ${escapeHtml(now)} → <span class="aa-status ${tone}">${escapeHtml(a.status === 'Automatic' ? 'Automatic' : a.status)}</span></span></div>${a.reason ? `<small class="aa-reason">${escapeHtml(a.reason)}</small>` : ''}`;
+  } else {
+    body = `<div class="aa-what"><span class="aa-kind">Note</span><span>Draft for <strong>${name}</strong>'s encounter note</span></div><blockquote class="aa-note">${escapeHtml(a.text)}</blockquote>`;
+  }
+  const approve = a.type === 'set_status' ? 'Approve' : 'Add to note draft';
+  const done = a.state === 'approved'
+    ? `<span class="aa-done">✓ ${a.type === 'set_status' ? 'Status updated' : 'Added to the encounter draft'}</span>${a.type === 'draft_note' ? `<button class="text-button" data-act-open="${escapeHtml(a.patient_id)}">Open draft →</button>` : ''}`
+    : a.state === 'dismissed' ? '<span class="aa-dismissed">Dismissed</span>'
+    : a.state === 'error' ? '<span class="aa-dismissed">Patient is no longer on the board</span>'
+    : `<button class="button small primary" data-act-approve="${escapeHtml(a.id)}">${approve}</button><button class="button small" data-act-dismiss="${escapeHtml(a.id)}">Dismiss</button>`;
+  return `<div class="aa-card ${a.state}">${body}<div class="aa-buttons">${done}</div></div>`;
+}
+function approveAction(a) {
+  if (!a || a.state !== 'pending') return false;
+  const p = patients.find(x => x.id === a.patient_id);
+  if (!p) { a.state = 'error'; return false; }
+  if (a.type === 'set_status') {
+    const id = a.status === 'Automatic' ? 'auto' : CARE_STATUSES.find(x => x[1] === a.status)?.[0];
+    if (!id) { a.state = 'error'; return false; }
+    setCareStatus(p, id, {via: 'Ask the board'});
+  } else {
+    appendEncounterDraft(p, `Drafted with Ask the board at ${clockLabel()}. Review before saving:\n${a.text}`);
+  }
+  a.state = 'approved';
+  return true;
+}
+function bindActions(root) {
+  const find = id => askState?.actions?.find(a => a.id === id);
+  root.querySelectorAll('[data-act-approve]').forEach(b => b.onclick = e => {
+    e.stopPropagation();
+    const a = find(b.dataset.actApprove);
+    if (approveAction(a)) toast(a.type === 'set_status' ? `${a.patient_name}: ${a.status}.` : `Note added to ${a.patient_name}'s encounter draft.`);
+    renderRows();
+  });
+  root.querySelectorAll('[data-act-dismiss]').forEach(b => b.onclick = e => { e.stopPropagation(); const a = find(b.dataset.actDismiss); if (a) a.state = 'dismissed'; renderRows(); });
+  root.querySelectorAll('[data-act-all]').forEach(b => b.onclick = () => {
+    const n = (askState?.actions || []).filter(approveAction).length;
+    toast(`${n} action${n === 1 ? '' : 's'} approved.`);
+    renderRows();
+  });
+  root.querySelectorAll('[data-act-open]').forEach(b => b.onclick = () => { openPatient(b.dataset.actOpen); setTab('encounter'); });
+}
+
+
+/* ===== Result watcher =====
+   Runs on its own whenever a new troponin reaches the board for a scored patient: Cohere writes one cited line
+   on the flag and may suggest a status. The suggestion changes nothing until someone approves it. */
+const watchQueue = [];
+let watching = false, watchOff = false;
+const tropKey = (p, h) => JSON.stringify(visibleTroponins(p, h).map(o => o.id));
+function queueWatch() {
+  if (watchOff) return;
+  patients.forEach(p => {
+    if (!p.extraction || !p.confirmed) return;
+    const h = elapsedHours(p), key = tropKey(p, h);
+    if (p.watchBase === undefined) { p.watchBase = key; return; }          // first sighting: baseline, no call
+    if (p.watchBase === key || watchQueue.some(q => q.id === p.id)) return;
+    p.watchBase = key;
+    watchQueue.push({id: p.id, key});
+  });
+  runWatch();
+}
+function watchBaseline() {
+  patients.forEach(p => { if (p.extraction && p.confirmed && p.watchBase === undefined) p.watchBase = tropKey(p, elapsedHours(p)); });
+}
+function refreshBoard() {
+  if (view === 'patients' && !selectedId && document.getElementById('directoryRows') && !document.activeElement?.matches?.('[data-care-status]')) renderRows();
+}
+async function runWatch() {
+  if (watching) return;
+  watching = true;
+  while (watchQueue.length) {
+    const {id, key} = watchQueue.shift();
+    const p = patients.find(x => x.id === id);
+    if (!p) continue;
+    const snap = boardSnapshot().find(x => x.id === id);
+    p.insight = {key, loading: true};
+    refreshBoard();
+    try {
+      const r = await api('/board/watch', snap);
+      p.insight = r.line || r.proposed_status ? {key, line: r.line, cited: r.cited_text || {}, model: r.model, at: new Date(nowMs()).toISOString(),
+        proposal: r.proposed_status ? {status: r.proposed_status, reason: r.status_reason, state: 'pending'} : null} : null;
+    } catch (e) {
+      p.insight = null;
+      if (/not configured|COHERE|503/i.test(e.message)) { watchOff = true; watchQueue.length = 0; }
+    }
+    persist();
+    refreshBoard();
+  }
+  watching = false;
+}
+function insightMarkup(p) {
+  const i = p.insight;
+  if (!i) return '';
+  if (i.loading) return '<span class="insight loading"><span class="spinner" aria-hidden="true"></span>Cohere is reading the new result…</span>';
+  const cites = Object.values(i.cited || {}).join('\n');
+  const prop = i.proposal;
+  const propHtml = !prop ? '' : prop.state === 'pending'
+    ? `<span class="insight-prop" data-stop><span>Suggests <b>${escapeHtml(prop.status)}</b>${prop.reason ? ': ' + escapeHtml(prop.reason) : ''}</span><button class="mini-btn ok" data-insight-approve="${escapeHtml(p.id)}">Approve</button><button class="mini-btn" data-insight-dismiss="${escapeHtml(p.id)}" aria-label="Dismiss suggestion">✕</button></span>`
+    : prop.state === 'approved' ? `<span class="insight-prop done">✓ ${escapeHtml(prop.status)} approved</span>` : '';
+  return `<span class="insight" title="${escapeHtml('From the board:\n' + cites)}">${i.line ? `<span class="insight-line">${escapeHtml(i.line)}</span>` : ''}${propHtml}</span>`;
+}
+function bindInsights(root, onChange = renderRows) {
+  root.querySelectorAll('[data-stop]').forEach(el => el.addEventListener('click', e => e.stopPropagation()));
+  root.querySelectorAll('[data-insight-approve]').forEach(b => b.onclick = e => {
+    e.stopPropagation();
+    const p = patients.find(x => x.id === b.dataset.insightApprove), prop = p?.insight?.proposal;
+    const id = prop && CARE_STATUSES.find(x => x[1] === prop.status)?.[0];
+    if (!id) return;
+    setCareStatus(p, id, {via: 'the result watcher'});
+    prop.state = 'approved'; persist();
+    toast(`${p.name}: ${prop.status}.`);
+    onChange();
+  });
+  root.querySelectorAll('[data-insight-dismiss]').forEach(b => b.onclick = e => {
+    e.stopPropagation();
+    const p = patients.find(x => x.id === b.dataset.insightDismiss);
+    if (p?.insight?.proposal) { p.insight.proposal.state = 'dismissed'; persist(); onChange(); }
+  });
+}
+
+/* ===== Voice commands: speak to Ask the board (Cohere Transcribe → the agent → approval cards) ===== */
+let mic = null;   // null | {recorder} | 'working'
+function setMic(state, level = 0) {
+  const b = document.getElementById('askMic');
+  if (!b) return;
+  b.dataset.state = state;
+  b.style.setProperty('--lvl', Math.min(1, level * 6).toFixed(2));
+  b.setAttribute('aria-label', state === 'listening' ? 'Stop and send' : state === 'working' ? 'Transcribing' : 'Speak a request');
+  b.title = state === 'listening' ? 'Listening… click to send' : state === 'working' ? 'Transcribing with Cohere…' : 'Speak to the board (e.g. “Mark bed 12 for cardiology consult”)';
+}
+async function toggleMic() {
+  if (mic === 'working') return;
+  let rec, client;
+  try {
+    const [r, c] = await Promise.all([import('./voice-recorder.mjs'), import('./voice-client.mjs')]);
+    rec = r; client = c.voiceClient;
+  } catch { toast('Voice is not available in this browser. Type instead.'); return; }
+  if (!mic) {
+    const recorder = new rec.VoiceRecorder({maxSeconds: 20});
+    mic = {recorder};
+    setMic('listening');
+    try {
+      await recorder.start({onLevel: ({level}) => setMic('listening', level), onLimit: () => toggleMic(),
+        onFailure: e => { mic = null; setMic('idle'); toast(e.message); }});
+    } catch (e) { mic = null; setMic('idle'); toast(e.message); }
+    return;
+  }
+  const {recorder} = mic;
+  mic = 'working';
+  setMic('working');
+  try {
+    const blob = await recorder.stop();
+    if (!blob) throw new Error('Nothing was recorded. Try again.');
+    const wav = await rec.convertToWav(blob, 20);
+    const id = crypto.randomUUID();
+    const r = await client.transcribe(wav, {turn_id: id, request_id: id, language: 'en'});
+    const input = document.getElementById('askInput');
+    if (input) input.value = r.text;
+    askBoard(r.text, {voice: true});
+  } catch (e) { toast(e.message); }
+  finally { mic = null; setMic('idle'); }
+}
+
+/* ===== Shift replay: plays the clock forward so results arrive, flags fire and the watcher runs ===== */
+const REPLAY_STEP_MIN = 10, REPLAY_EVERY_MS = 1500;
+let replay = null;   // {timer, startOffset}
+function replayLabel() {
+  if (!replay) return '▶ Replay shift';
+  return `❚❚ Pause · +${minutesLabel((clockOffsetMs - replay.startOffset) / 3.6e6)}`;
+}
+function paintReplay() {
+  const b = document.getElementById('replayBtn');
+  if (b) { b.textContent = replayLabel(); b.classList.toggle('playing', !!replay); b.setAttribute('aria-pressed', String(!!replay)); }
+}
+function stepReplay() {
+  setClockOffset(clockOffsetMs + REPLAY_STEP_MIN * 60000);
+  refreshBoard();
+  announceNewResults();
+  queueWatch();
+  paintReplay();
+  if (patients.every(p => (elapsedHours(p) ?? Infinity) >= WINDOW_HOURS)) { stopReplay(); toast('Replay finished: every patient has passed the 6-hour window.'); }
+}
+function startReplay() {
+  if (replay) { stopReplay(); return; }
+  replay = {startOffset: clockOffsetMs, timer: setInterval(stepReplay, REPLAY_EVERY_MS)};
+  toast(`Replaying the shift: +${REPLAY_STEP_MIN} min every ${REPLAY_EVERY_MS / 1000} s. Click again to pause.`);
+  paintReplay();
+}
+function stopReplay() {
+  if (!replay) return;
+  clearInterval(replay.timer);
+  replay = null;
+  paintReplay();
 }

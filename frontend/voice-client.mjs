@@ -27,9 +27,10 @@ async function request(path, {body, signal, requestId} = {}) {
 
 export const voiceClient = {
   config: () => request('config'),
-  transcribe(wav, {turn_id, request_id}, signal) {
+  transcribe(wav, {turn_id, request_id, language}, signal) {
     const body = new FormData();
     body.append('audio', wav, 'voice.wav');
+    if (language) body.append('language', language);
     body.append('turn_id', turn_id);
     body.append('request_id', request_id);
     return request('transcribe', {body, signal, requestId: request_id});

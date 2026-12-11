@@ -31,13 +31,18 @@ function confirmedVoiceSnapshot(p) {
         source_event_id: item.sourceEventId ?? null, verification: 'clinician_confirmed'});
     }
   }
+  const baseline = p.scoreBaseline ?? {input:p.input, eventCount:p.voiceSourceEvents?.length ?? 0};
+  const changes = (p.voiceSourceEvents ?? []).slice(baseline.eventCount);
+  const editedIds = [...new Set(changes.flatMap(event => event.operations.map(op => op.fact_id)))];
   const difference = () => Object.fromEntries(Object.entries(p.input ?? {}).filter(([key, value]) =>
     key !== 'troponin_ng_l' && JSON.stringify(value) !== JSON.stringify(p.proposedInput?.[key])));
   return {
     id: p.id, name: p.name, session_id: voiceSessions.get(p), revision: p.revision,
     facts: [...facts.values()], observations, can_update: p.confirmed && !busy.has(p.id),
     selected_observation_id: chartSelection.get(p.id) ?? null,
+    reviewed_input: baseline.input, edited_fact_ids: editedIds,
     model_overrides: p.modelOverrides ?? difference(),
+    guideline_probability: p.prediction?.model?.kind !== 'mock' && p.confirmed && p.predictedRevision === p.revision && workspaceModelStatus === 'ready' ? p.prediction?.probability : null,
     model_available: workspaceModelStatus === 'ready',
     source_events: p.voiceSourceEvents, applied_proposal_ids: p.appliedVoiceProposals,
     prediction: p.prediction, assessment: p.voiceAssessment,
@@ -48,6 +53,8 @@ function commitWorkspaceVoice(next, previous, receipt) {
   const p = current();
   if (!p || previous.id !== p.id || p.revision !== previous.revision ||
       voiceSessions.get(p) !== previous.session_id || !p.confirmed || busy.has(p.id)) return false;
+  syncConfirmedReview(p);
+  p.scoreBaseline ??= {input: structuredClone(p.input), eventCount: p.voiceSourceEvents?.length ?? 0};
   const observationById = new Map(p.temporal.observations.map(o => [o.id, o]));
   const facts = new Map(next.facts.map(f => [f.id, f]));
   const observations = next.observations.map(o => {
@@ -86,6 +93,7 @@ function commitWorkspaceVoice(next, previous, receipt) {
   p.voiceAssessment = next.assessment;
   p.notes.push({type: 'Confirmed voice update', text: receipt.text, revision: p.revision,
     time: new Date().toISOString(), id: receipt.id});
+  syncConfirmedReview(p);
   persist();
   return true;
 }
@@ -96,6 +104,10 @@ function installVoiceDerived(snapshot, patch) {
   if (patch.assessment) p.voiceAssessment = {...p.voiceAssessment, ...patch.assessment};
   if (patch.prediction) {
     const state = patch.prediction, score = state.prediction;
+    if (score?.model?.version && score.model.version !== window.modelHealth?.model_version) {
+      location.reload();
+      return;
+    }
     p.temporal.assessments = p.temporal.assessments.filter(a => a.origin !== 'model');
     p.prediction = score ?? null;
     p.predictedRevision = score ? p.revision : null;
@@ -117,6 +129,7 @@ function installVoiceDerived(snapshot, patch) {
     p.voicePrediction = state.status;
     p.voicePredictionError = state.error ?? null;
   }
+  syncConfirmedReview(p);
   persist();
   if (current() === p) render();
 }
@@ -124,22 +137,24 @@ function installVoiceDerived(snapshot, patch) {
 function focusVoiceTarget(target) {
   const p = current();
   if (!p) return;
+  const destination = {troponin_trend:'overtime', ecg_evidence:'chart', risk_summary:'summary',
+    guideline_sources:'assessment', overview:'summary'}[target];
+  if (!destination) return;
+  if (voiceWorkspace) voiceWorkspace.open = false;
   if (target === 'troponin_trend') {
     const row = p.temporal.observations.find(item => !item.retraction && /troponin/i.test(item.test));
     if (row) {
       temporalView(p).test = testKey(row);
       temporalView(p).at = 6;
     }
-    setTab('overtime');
   } else if (target === 'ecg_evidence') {
     const fact = factsOf(p).find(item => item.field.startsWith('ecg_'));
     if (fact) chartSelection.set(p.id, fact.id);
-    setTab('chart');
-  } else {
-    setTab({risk_summary: 'assessment', guideline_sources: 'assessment', overview: 'summary'}[target]);
   }
+  if (destination === activeTab) render();
+  else setTab(destination);
   const selector = {troponin_trend: '#resultTrend', ecg_evidence: '#sourceBody',
-    risk_summary: '.risk-panel', guideline_sources: '#voiceAssessment', overview: '#patientContent'}[target];
+    risk_summary: '.reading h2', guideline_sources: '#voiceAssessment', overview: '#patientContent'}[target];
   const node = $(selector) ?? $('#patientContent');
   node.tabIndex = -1;
   node.focus();
@@ -195,6 +210,21 @@ function loadVoiceWorkspace() {
   return voiceModules;
 }
 
+function askWorkspaceQuestion(p, text) {
+  const workspace = voiceWorkspace;
+  if (!workspace || workspace.patient !== p || !p.confirmed) return;
+  workspace.question = {text, revision:p.revision};
+  workspace.open = true;
+  syncWorkspaceVoice(p);
+  workspace.node.scrollIntoView({block:'start'});
+}
+function deliverWorkspaceQuestion(workspace) {
+  const question = workspace.question;
+  workspace.question = null;
+  if (question && workspace.patient.confirmed && workspace.patient.revision===question.revision) {
+    workspace.panel.askQuestion(question.text);
+  }
+}
 function syncWorkspaceVoice(p) {
   const persistentButton = $('#workspaceVoiceToggle');
   if (persistentButton) {
@@ -219,6 +249,7 @@ function syncWorkspaceVoice(p) {
     workspace.open = !workspace.open;
     workspace.focusOnMount = workspace.open && !workspace.panel;
     if (!workspace.open) {
+      workspace.question = null;
       workspace.panel?.destroy();
       workspace.panel = null;
     }
@@ -226,6 +257,8 @@ function syncWorkspaceVoice(p) {
     if (workspace.open) {
       workspace.node.scrollIntoView({block: 'start'});
       workspace.panel?.focusRecord?.();
+    } else {
+      $('#openPhysicianVoice')?.focus({preventScroll:true});
     }
   };
   for (const button of buttons) {
@@ -237,6 +270,7 @@ function syncWorkspaceVoice(p) {
   if (!workspace.open) return;
   if (workspace.panel) {
     workspace.panel.caseChanged();
+    deliverWorkspaceQuestion(workspace);
     return;
   }
   if (workspace.loading) return;
@@ -245,6 +279,7 @@ function syncWorkspaceVoice(p) {
   void loadVoiceWorkspace().then(panel => {
     if (voiceWorkspace !== workspace || !workspace.open) return;
     workspace.panel = panel.mountVoicePanel(workspace.node, {
+      comparison: revision => current()===p && p.revision===revision ? revisionComparison(p) : '',
       readCase: () => confirmedVoiceSnapshot(current()), commitCase: commitWorkspaceVoice,
       actions: {
         focus: focusVoiceTarget,
@@ -256,6 +291,7 @@ function syncWorkspaceVoice(p) {
         },
       },
     });
+    deliverWorkspaceQuestion(workspace);
     if (workspace.focusOnMount) {
       workspace.focusOnMount = false;
       workspace.panel.focusRecord();

@@ -123,7 +123,7 @@ class Services:
         started = perf_counter()
         asr_name, ranker = self.config["transcription"], self.config["reranker"]
         original_setting = voice._setting
-        search = voice_answer._search_pages
+        get_retrieval_client = voice_answer.ccs_retrieval.get_client
         by_text = {ref.text: ref.id for ref in guideline_collection().values()}
 
         @asynccontextmanager
@@ -159,12 +159,15 @@ class Services:
             else:
                 yield proxy
 
-        async def traced_search(query, trace_request_id):
-            pages = await self.invoke("search", lambda: search(query, trace_request_id), trace_request_id)
-            candidates, _ = evidence.passage_candidates(pages)
-            by_text.update({item["text"]: "p-" + hashlib.sha1((item["url"] + item["text"]).encode()).hexdigest()[:8]
-                            for item in candidates})
-            return pages
+        # CCS retrieval runs in a worker thread. Meter each embed and rerank call.
+        def traced_retrieval_client():
+            def method(name):
+                def measured(**kwargs):
+                    async def call():
+                        return getattr(get_retrieval_client(), name)(**kwargs)
+                    return asyncio.run(self.invoke(name, call, request_id, model=kwargs["model"]))
+                return measured
+            return SimpleNamespace(embed=method("embed"), rerank=method("rerank"))
 
         scorer = (patch.object(api, "current_model", return_value=(None, None))
                   if stage == "predict" and self.config["prediction"]["status"] != "ready" else nullcontext())
@@ -175,7 +178,7 @@ class Services:
                            if key == "COHERE_TRANSCRIBE_MODEL" else original_setting(key, default)),
               patch.object(evidence, "rerank_model", return_value=ranker),
               patch.object(assessment, "MODEL", self.config["assessment"]),
-              patch.object(voice_answer, "_search_pages", traced_search),
+              patch.object(voice_answer.ccs_retrieval, "get_client", traced_retrieval_client),
               patch.object(evidence, "exa_configured", return_value=self.config["exa"])):
             if stage == "transcribe":
                 if audio is None:

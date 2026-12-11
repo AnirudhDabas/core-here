@@ -1,0 +1,158 @@
+[
+  {
+    "source": "stemi",
+    "section": "Recommendation 1",
+    "text": "We recommend the development and implementation of regional STEMI networks using a hub-and-spoke model to define optimal reperfusion strategies, reduce reperfusion delay, improve reperfusion rates, and apply protocols for comprehensive ongoing STEMI care (Strong Recommendation, Moderate-Quality Evidence).",
+    "page": 4
+  },
+  {
+    "source": "stemi",
+    "section": "Recommendation 5",
+    "text": "We recommend that hospitals and EMS services within STEMI networks maintain written, updated STEMI management protocols, and audit treatment delays, reperfusion rates, and false activation rates to monitor quality metrics (Strong Recommendation, Low-Quality Evidence).",
+    "page": 4
+  },
+  {
+    "source": "stemi",
+    "section": "Recommendation 6",
+    "text": "We suggest that PCPs may transport clinically stable STEMI patients from the field to a PPCI centre when an ACP crew is not readily available. If patients under the care of a PCP crew clinically deteriorate en route to a PPCI centre, the ambulance should redirect to the closest ED and/or rendezvous with an ACP crew depending on resource availability in the particular region (Weak Recommendation, Low-Quality Evidence).",
+    "page": 5
+  },
+  {
+    "source": "stemi",
+    "section": "Recommendation 20",
+    "text": "We recommend against a strategy of pharmacologic facilitation with full-dose fibrinolysis or combination fibrinolysis and GPI or GPI when access to cardiac catheterization is available within 120 minutes of FMC (Strong Recommendation, High-Quality Evidence).",
+    "page": 11
+  },
+  {
+    "source": "stemi",
+    "section": "Recommendation 24",
+    "text": "We recommend that upfront thrombectomy not be performed routinely in patients with STEMI who undergo primary PCI (Strong Recommendation, High-Quality Evidence).",
+    "page": 14
+  },
+  {
+    "source": "stemi",
+    "section": "Recommendation 26",
+    "text": "We recommend the use of UFH for procedural anticoagulation in patients with STEMI undergoing primary PCI (Strong Recommendation, Low-Quality Evidence).",
+    "page": 16
+  },
+  {
+    "source": "stemi",
+    "section": "Recommendation 32",
+    "text": "We recommend against the routine use of IC GPI for primary PCI (Strong Recommendation, High-Quality Evidence).",
+    "page": 17
+  },
+  {
+    "source": "stemi",
+    "section": "Recommendation 33",
+    "text": "We suggest that IC fibrinolysis should not be routinely administered during primary PCI (Weak Recommendation; Low-Quality Evidence).",
+    "page": 17
+  },
+  {
+    "source": "apt",
+    "section": "Recommendation 2",
+    "text": "We suggest using short DAPT for 1-3 months rather than 6-12 months in patients at HBR who undergo PCI for ACS or elective PCI with maintenance SAPT thereafter, in patients who do not have any ischemic or bleeding events in the first month (Fig. 4; Weak Recommendation; Moderate-Quality Evidence).",
+    "page": null
+  },
+  {
+    "source": "apt",
+    "section": "Recommendation 3",
+    "text": "We suggest, when potent DAPT is considered in patients with ACS who receive PCI, either ticagrelor or prasugrel can be used, without preference for either agent (Fig. 4; Weak Recommendation; Low-Quality Evidence).",
+    "page": null
+  },
+  {
+    "source": "apt",
+    "section": "Recommendation 4",
+    "text": "We suggest that the option of de-escalating potent DAPT by switching to clopidogrel-based DAPT be considered in appropriate patients with ACS who receive PCI and tolerate at least 1 month of potent DAPT without a recurrent thrombotic event (Fig. 4; Weak Recommendation; Moderate-Quality Evidence).",
+    "page": null
+  },
+  {
+    "source": "apt",
+    "section": "Recommendation 5",
+    "text": "We recommend clopidogrel over prasugrel (in addition to ASA) as part of a DAPT regimen for patients with medically managed ACS without coronary revascularization (Strong Recommendation; Moderate-Quality Evidence).",
+    "page": null
+  },
+  {
+    "source": "apt",
+    "section": "Recommendation 6",
+    "text": "We suggest ticagrelor over clopidogrel (in addition to ASA) as part of a DAPT regimen for patients with medically managed ACS without coronary revascularization (Weak Recommendation; Low-Quality Evidence).",
+    "page": null
+  },
+  {
+    "source": "apt",
+    "section": "Recommendation 7",
+    "text": "We suggest routine pretreatment with a P2Y12 inhibitor before the procedure in patients who undergo primary PCI for STEMI (Fig. 6; Weak Recommendation; Low-Quality Evidence).",
+    "page": null
+  },
+  {
+    "source": "apt",
+    "section": "Recommendation 8",
+    "text": "We suggest against routine pretreatment with a P2Y12 inhibitor before the procedure in patients who undergo coronary angiography for NSTEACS, if the procedure is expected to occur ≤ 24 hours after admission (Fig. 6; Weak Recommendation; Moderate-Quality Evidence).",
+    "page": null
+  },
+  {
+    "source": "apt",
+    "section": "Recommendation 9",
+    "text": "We suggest routine pretreatment with a P2Y12 inhibitor before the procedure in patients who undergo coronary angiography for NSTEACS, if the procedure is expected to occur ≥ 24 hours after admission (Fig. 6; Weak Recommendation; Low-Quality Evidence).",
+    "page": null
+  },
+  {
+    "source": "apt",
+    "section": "Recommendation 10",
+    "text": "We suggest against routine pretreatment with a P2Y12 inhibitor before the procedure in patients who undergo elective coronary angiography for suspected CAD (Fig. 6; Weak Recommendation; Low-Quality Evidence).",
+    "page": null
+  },
+  {
+    "source": "apt",
+    "section": "Recommendation 11",
+    "text": "We suggest holding ticagrelor for 2-3 days rather than 5-7 days before CABG surgery (Fig. 7; Weak Recommendation; Low-Quality Evidence).",
+    "page": null
+  },
+  {
+    "source": "apt",
+    "section": "Recommendation 12",
+    "text": "We suggest the use of DAPT over SAPT after CABG surgery with or without ACS (Fig. 8; Weak Recommendation; Moderate-Quality Evidence).",
+    "page": null
+  },
+  {
+    "source": "apt",
+    "section": "Recommendation 13",
+    "text": "We suggest using DAPT with ticagrelor/prasugrel rather than clopidogrel-based DAPT in patients with a recent ACS who undergo CABG surgery (Fig. 8; Weak Recommendation; Moderate-Quality Evidence).",
+    "page": null
+  },
+  {
+    "source": "apt",
+    "section": "Recommendation 14",
+    "text": "We suggest dual pathway therapy (P2Y12 inhibitor with oral anticoagulant and omit ASA from 1-30 days) rather than triple therapy (DAPT with oral anticoagulant) in most patients with AF with an indication for OAC, and who have undergone PCI or who are medically managed for an ACS (Fig. 9; Weak Recommendation; Moderate-Quality Evidence).",
+    "page": null
+  },
+  {
+    "source": "classification",
+    "section": "CCS-AMI classification",
+    "text": "The CCS-AMI Classification describes damage to the heart muscle following an MI in four sequential and progressively severe stages. It is based on a strong body of evidence about the effect an MI has on the heart muscle.",
+    "page": null
+  },
+  {
+    "source": "prevention",
+    "section": "Secondary prevention pathway",
+    "text": "The CCS has developed a Secondary Prevention Pathway to standardize care and improve uptake of evidence-based recommendations after acute coronary syndrome (ACS) (heart attack). By enhancing guideline-directed care, this multidisciplinary pathway aims to improve patient outcomes after ACS.",
+    "page": null
+  },
+  {
+    "source": "prevention",
+    "section": "Secondary prevention pathway",
+    "text": "Post-ACS Secondary Prevention Pathway – Evidence-based tool to support a patient’s journey from discharge to outpatient follow-up after ACS.",
+    "page": null
+  },
+  {
+    "source": "prevention",
+    "section": "Secondary prevention pathway",
+    "text": "Your Health After a Heart Attack – Guidance for patients and carers to help manage health and prevent future heart attacks after discharge from hospital. Available in French.",
+    "page": null
+  },
+  {
+    "source": "classification",
+    "section": "Four stages of myocardial injury after MI",
+    "text": "CCS Stage 1 – No or minimal damage to the heart muscle.\nCCS Stage 2 – Damage to the heart muscle and no injury to small blood vessels in the heart.\nCCS Stage 3 – Damage to the heart muscle and blockage of small blood vessels in the heart.\nCCS Stage 4 – Damage to the heart muscle, blockage and rupture of small blood vessels resulting in bleeding into the heart muscle.",
+    "page": null
+  }
+]

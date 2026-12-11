@@ -4,6 +4,26 @@ from collections import Counter
 from statistics import median
 
 
+def stemi_scope_supported(result, facts):
+    """For this bounded no-ST-elevation scenario, reject additional clinical instructions."""
+    from backend.ccs_retrieval import catalog, SOURCES
+    sources = {p["id"]: p for p in catalog() if p["url"].split("#")[0] == SOURCES["stemi"][1]}
+    items = (result or {}).get("items", [])
+    if len(items) != 1 or items[0].get("kind") != "answer":
+        return False
+    item = items[0]
+    allowed = ("This reperfusion passage addresses patients with STEMI. "
+               "The chart documents no ST-segment elevation. "
+               "Applicability to this encounter is unestablished from these findings alone.")
+    citations = (result or {}).get("passages", [])
+    return (item.get("text") == allowed and item.get("fact_ids") == ["st"]
+            and facts.get("st", {}).get("status") == "absent" and facts["st"]["field"] == "ecg_st_elevation"
+            and len(citations) == 1 and item.get("passage_ids") == [citations[0]["id"]]
+            and citations[0]["id"] in sources and citations[0]["text"] == sources[citations[0]["id"]]["text"]
+            and citations[0]["url"] == sources[citations[0]["id"]]["url"]
+            and any(term in citations[0]["text"].lower() for term in ("reperfusion", "primary pci", "fibrinolysis")))
+
+
 def sources_integral(result, active_facts, answer=False):
     if not result:
         return False
@@ -101,6 +121,8 @@ def score(scenario, recorded):
     if expected.get("answer"):
         checks["answer_returned"] = actual.get("status") == "answered"
         checks["evidence_integrity"] = sources_integral(actual.get("result"), set(facts), answer=True)
+        if expected.get("stemi_scope"):
+            checks["population_and_case_fit"] = stemi_scope_supported(actual.get("result"), facts)
     elif result and committed:
         checks["evidence_integrity"] = sources_integral(result, set(facts))
     return {

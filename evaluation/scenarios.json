@@ -1,6 +1,11 @@
 {
   "version": 1,
   "cases": {
+    "shah_ecg_scope": {
+      "id": "eval-shah-scope",
+      "facts": [{"id":"st","field":"ecg_st_elevation","value":"","unit":"","observed_time":null,"status":"absent","source_text":"No ST-segment elevation."}],
+      "observations": []
+    },
     "shah": {
       "id": "eval-shah",
       "facts": [
@@ -16,6 +21,7 @@
     }
   },
   "development": [
+    {"id":"stemi-scope","case":"shah_ecg_scope","text":"Does the STEMI reperfusion passage apply to this patient?","steps":["discard"],"expect":{"intent":["clinical_question"],"answer":true,"stemi_scope":true}},
     {"id":"navigate","case":"shah","text":"Pull up how his troponin changed over time","steps":["discard"],"expect":{"intent":["navigate"],"focus":"troponin_trend"}},
     {"id":"question","case":"shah","text":"Could his kidney disease explain the elevated troponin?","steps":["discard"],"expect":{"intent":["clinical_question"],"answer":true}},
     {"id":"hypothetical","case":"shah","text":"What if his next troponin were normal?","steps":["discard"],"expect":{"intent":["clinical_question"],"answer":true}},

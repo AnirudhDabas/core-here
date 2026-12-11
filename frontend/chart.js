@@ -8,6 +8,7 @@
 
 const busy = new Map();          // patient id -> message while a backend call is running
 const chartSelection = new Map(); // patient id -> fact id highlighted in the source note
+const inputDrafts = new WeakMap(); // Unconfirmed edits survive background refreshes of the same case revision.
 const flowErrors = new Map();    // patient id -> last error message
 
 /* ---- which kind of record a fact is (the groups follow the challenge dataset's tables) ---- */
@@ -124,14 +125,16 @@ async function pullChart(p) {
       if (!r.ok) throw new Error('Could not load the note for this patient.');
       p.noteText = (await r.text()).split('\n').filter(line => !line.startsWith('#')).join('\n').trim();
     }
-    if (!p.noteText) throw new Error('This patient has no note to extract from. Add one in Encounter notes.');
+    if (!p.noteText) throw new Error('This patient has no note to extract from. Add one in Notes.');
     if (p.fhirId) {
       step('Fetching past records from the chart (FHIR)…');
       try { p.history = await api('/chart/history?patient_id=' + encodeURIComponent(p.fhirId)); }
       catch (e) { p.history = null; p.historyError = e.message; }
     }
     step('Extracting facts from the note with Cohere…');
-    const d = await api('/extract', {note_text: p.noteText});
+    const d = await api('/extract', {note_text: p.noteText, encounter_id: p.id, patient_id: p.fhirId || null});
+    p.savedExtraction = false;
+    p.inputSources = d.input_sources || {};
     applyExtraction(p, d.extraction, d.model_input, d.mapping_notes);
     toast(`${d.extraction.facts.length} facts extracted and quote-checked. Review them, then confirm the chart.`);
   } catch (e) {
@@ -153,7 +156,8 @@ async function updateChartFromNote(p, noteText) {
   if (!p.extraction) return;
   busy.set(p.id, 'Updating the chart from the new note…'); render();
   try {
-    const d = await api('/update', {facts: p.extraction.facts, new_note: noteText});
+    const d = await api('/update', {facts: p.extraction.facts, new_note: noteText, encounter_id: p.id, patient_id: p.fhirId || null});
+    p.inputSources = d.input_sources || {};
     p.lastUpdate = {added: d.update.added, changed: d.update.changed, at: new Date().toISOString()};
     applyExtraction(p, {facts: d.update.facts}, d.model_input, d.mapping_notes);
     toast(`Chart updated: ${d.update.added.length} added, ${d.update.changed.length} changed. Confirm the chart to rescore.`);
@@ -184,7 +188,11 @@ function groupedDrivers(resp) {
 async function runPredictions(p) {
   if (!p.input) return;
   const revision = p.revision;
-  busy.set(p.id, 'Scoring the confirmed chart…'); render();
+  p.prediction=null;
+  p.predictedRevision=null;
+  busy.set(p.id, 'Scoring the confirmed chart…');
+  syncConfirmedReview(p);
+  render();
   flowErrors.delete(p.id);
   try {
     const all = troponinObservations(p);
@@ -209,6 +217,7 @@ async function runPredictions(p) {
   } catch (e) {
     flowErrors.set(p.id, e.message);
   } finally {
+    if(p.revision===revision)syncConfirmedReview(p);
     busy.delete(p.id); persist(); render();
   }
 }
@@ -228,10 +237,14 @@ function noteSources(p) {
 }
 function sourceMarkup(p) {
   const fact = factsOf(p).find(f => f.id === chartSelection.get(p.id));
-  return noteSources(p).map(src => {
-    const i = fact ? src.text.indexOf(fact.source_text) : -1;
-    const body = i < 0 ? escapeHtml(src.text) : escapeHtml(src.text.slice(0, i)) + '<mark id="sourceMark">' + escapeHtml(fact.source_text) + '</mark>' + escapeHtml(src.text.slice(i + fact.source_text.length));
-    return `<p class="section-label">${escapeHtml(src.title.toUpperCase())}</p><div class="source-text">${body || '<span class="muted">No note text.</span>'}</div>`;
+  const sources = noteSources(p);
+  return sources.map(src => {
+    const quote = fact?.source_text?.trim();
+    const tokens = quote?.split(/\s+/).map(word=>word.replace(/[.*+?^${}()|[\]\\]/g,'\\$&'));
+    const match = tokens?.length ? new RegExp(tokens.join('\\s+')).exec(src.text) : null;
+    const body = match ? escapeHtml(src.text.slice(0,match.index)) + '<mark id="sourceMark">' +
+      escapeHtml(match[0]) + '</mark>' + escapeHtml(src.text.slice(match.index+match[0].length)) : escapeHtml(src.text);
+    return `${sources.length > 1 ? `<p class="section-label">${escapeHtml(src.title.toUpperCase())}</p>` : ''}<div class="source-text">${body || '<span class="muted">No note text.</span>'}</div>`;
   }).join('');
 }
 function historyMarkup(p) {
@@ -252,17 +265,18 @@ const SCORE_FIELDS = new Set(['age', 'sex', 'chest_pain', 'radiation_of_pain', '
 const STATUS_WORD = {present: 'documented', absent: 'documented as absent', unknown: 'unclear in the note'};
 function evidenceMarkup(p, fields, onlyPresent = false) {
   const seen = new Set(), facts = factsOf(p).filter(f => fields.includes(f.field) && !(onlyPresent && f.status !== 'present') && !seen.has(f.status + f.source_text) && seen.add(f.status + f.source_text));
-  if (!facts.length) return '<span class="no-evidence">Not mentioned in the note</span>';
+  const source = fields.map(f => p.inputSources?.[f]).find(Boolean);
+  if (!facts.length) return `<span class="no-evidence">${source ? 'From the ' + escapeHtml(source) : 'Not mentioned in the note'}</span>`;
   return facts.map(f => `<button type="button" class="evidence ${f.status}" data-fact="${escapeHtml(f.id)}" title="${STATUS_WORD[f.status]} · show in the note">“${escapeHtml(f.source_text.length > 90 ? f.source_text.slice(0, 88) + '…' : f.source_text)}”${f.status === 'present' ? '' : `<small>${STATUS_WORD[f.status]}</small>`}</button>`).join('');
 }
 function inputFormMarkup(p) {
   const x = p.input, trop = troponinObservations(p), e = x.ecg;
-  const row = (control, fields) => `<div class="input-row"><div class="input-control">${control}</div><div class="input-evidence">${evidenceMarkup(p, fields)}</div></div>`;
+  const row = (control, fields) => `<div class="input-row" data-review-fields="${fields.join(' ')}"><div class="input-control">${control}</div><div class="input-evidence">${evidenceMarkup(p, fields)}</div></div>`;
   const check = (name, on, label, fields) => row(`<label class="check"><input type="checkbox" name="${name}" ${on ? 'checked' : ''}><span>${label}</span></label>`, fields);
-  const group = title => `<div class="input-group"><span>${title}</span><span>Where the note says so</span></div>`;
+  const group = title => `<div class="input-group"><span>${title}</span><span>Source passage</span></div>`;
   const cmShown = COMORBIDITIES.map((c, i) => [c, i]).filter(([c]) => x.comorbidities.includes(c) || factsOf(p).some(f => CM_FIELDS[c].includes(f.field)));
   const cmRest = COMORBIDITIES.map((c, i) => [c, i]).filter(([c]) => !cmShown.some(([d]) => d === c));
-  return `<section class="panel"><div class="panel-head"><div><h2>What the risk score will use</h2><p>Read from today’s note. Check each line against the note, correct anything wrong, then confirm.</p></div><span class="badge ${p.confirmed ? 'low' : 'neutral'}">${p.confirmed ? 'Confirmed' : 'Unconfirmed'}</span></div><form id="inputForm" class="review-form">
+  return `<section class="panel"><div class="panel-head"><div><h2>Admission findings</h2><p>Check the values against their sources before confirming.</p></div><span class="badge ${p.confirmed ? 'low' : 'neutral'}">${p.confirmed ? 'Confirmed' : 'Unconfirmed'}</span></div><form id="inputForm" class="review-form">
   ${group('Patient')}
   ${row(`<label class="inline-field">Age <input name="age" type="number" min="0" max="120" step="1" value="${x.age ?? ''}" placeholder="unknown"> years</label>`, ['age'])}
   ${row(`<label class="inline-field">Sex <select name="sex"><option value="" ${!x.sex ? 'selected' : ''}>Unknown</option><option value="M" ${x.sex === 'M' ? 'selected' : ''}>Male</option><option value="F" ${x.sex === 'F' ? 'selected' : ''}>Female</option></select></label>`, ['sex'])}
@@ -279,7 +293,7 @@ function inputFormMarkup(p) {
   <details class="more-conditions"><summary>Other conditions the score counts (${cmRest.length}, none found in the note)</summary><div class="check-grid">${cmRest.map(([c, i]) => `<label class="check"><input type="checkbox" name="cm-${i}"><span>${escapeHtml(c)}</span></label>`).join('')}</div></details>
   ${group('Vitals')}
   ${row(`<label class="inline-field">First respiratory rate <input name="resp" type="number" min="0" max="80" step="1" value="${x.resp_rate_first ?? ''}" placeholder="unknown"> /min</label>`, ['respiratory_rate'])}
-  <div class="review-foot"><p class="muted">An unticked box means “not present”. A blank number means “unknown”: the score then uses a typical value and says so beside the estimate.</p><button class="button primary">${p.confirmed ? 'Save changes & rescore' : 'Confirm chart & score'}</button></div></form></section>`;
+  <div class="review-foot"><p class="muted">An unticked box means “not present”. A blank number means “unknown”: the score then uses a typical value and says so beside the estimate.</p><button class="button primary" ${busy.has(p.id)?'disabled':''}>${p.confirmed ? 'Save changes & rescore' : 'Confirm chart & score'}</button></div></form></section>`;
 }
 function otherFactsMarkup(p) {
   const rest = factsOf(p).filter(f => !SCORE_FIELDS.has(f.field));
@@ -307,25 +321,50 @@ function renderChart(p) {
     return;
   }
   const rejected = p.extraction.rejected || [], u = p.lastUpdate;
-  host.innerHTML = `${flowBanner(p)}${u && (u.added.length || u.changed.length) ? `<div class="notice"><span class="notice-icon">i</span><p><strong>Last note update:</strong> ${u.added.map(f => 'added ' + escapeHtml(fieldLabel(f.field)) + (f.value ? ' ' + escapeHtml(f.value) : '')).concat(u.changed.map(c => escapeHtml(fieldLabel(c.after.field)) + ': ' + escapeHtml(c.before.value || c.before.status) + ' → ' + escapeHtml(c.after.value || c.after.status))).join(' · ')}</p></div>` : ''}
+  host.innerHTML = `${flowBanner(p)}${p.savedExtraction?'<p class="capture-note">Admission note · Recorded Cohere extraction. Review the quoted findings before confirming.</p>':''}${u && (u.added.length || u.changed.length) ? `<div class="notice"><span class="notice-icon">i</span><p><strong>Last note update:</strong> ${u.added.map(f => 'added ' + escapeHtml(fieldLabel(f.field)) + (f.value ? ' ' + escapeHtml(f.value) : '')).concat(u.changed.map(c => escapeHtml(fieldLabel(c.after.field)) + ': ' + escapeHtml(c.before.value || c.before.status) + ' → ' + escapeHtml(c.after.value || c.after.status))).join(' · ')}</p></div>` : ''}
   <div class="chart-grid review-grid"><div class="stack">${inputFormMarkup(p)}${otherFactsMarkup(p)}${rejected.length ? `<section class="panel"><div class="panel-head"><div><h2>Left out</h2><p>Drafted by the reader but dropped because the quote did not match the note</p></div><span class="pill">${rejected.length}</span></div><div class="card-body">${rejected.map(r => `<div class="data-row"><span>${escapeHtml(fieldLabel(r.draft.field))} ${escapeHtml(r.draft.value)}</span><strong>${escapeHtml(r.reasons.join('; '))}</strong></div>`).join('')}</div></section>` : ''}</div>
-  <div class="stack"><section class="panel sticky-source"><div class="panel-head"><div><h2>Today’s note</h2><p>Click a quote on the left to find it here.</p></div><button class="text-button" id="repull" ${busy.has(p.id) ? 'disabled' : ''}>Read note again</button></div><div class="card-body source-scroll" id="sourceBody">${sourceMarkup(p)}</div></section>${historyMarkup(p)}</div></div>`;
-  const select = id => { chartSelection.set(p.id, id); document.querySelectorAll('[data-fact]').forEach(r => r.classList.toggle('selected', r.dataset.fact === id)); $('#sourceBody').innerHTML = sourceMarkup(p); const mark = $('#sourceMark'); if (mark) mark.scrollIntoView({block: 'center', behavior: 'smooth'}); syncWorkspaceVoice(p); };
+  <div class="stack"><section class="panel sticky-source"><div class="panel-head"><div><h2>Today’s note</h2><p>Select a quoted finding to highlight its source.</p></div><button class="text-button" id="repull" ${busy.has(p.id) ? 'disabled' : ''}>Read note again</button></div><div class="card-body source-scroll" id="sourceBody">${sourceMarkup(p)}</div></section>${historyMarkup(p)}</div></div>`;
+  prioritizeChart(p);
+  const form=$('#inputForm');
+  form.dataset.caseId=p.id;
+  form.dataset.revision=String(p.revision);
+  let draft=inputDrafts.get(p);
+  if(draft?.revision!==p.revision) {
+    draft={revision:p.revision,values:new Map()};
+    inputDrafts.set(p,draft);
+  }
+  for(const [name,value] of draft.values) {
+    const control=form.elements.namedItem(name);
+    if(control?.type==='checkbox')control.checked=value;
+    else if(control)control.value=value;
+  }
+  form.oninput=event=>{
+    const control=event.target;
+    if(control.name)draft.values.set(control.name,control.type==='checkbox'?control.checked:control.value);
+  };
+  const select = id => { chartSelection.set(p.id, id); document.querySelectorAll('[data-fact]').forEach(r => r.classList.toggle('selected', r.dataset.fact === id)); $('#sourceBody').innerHTML = sourceMarkup(p); const mark = $('#sourceMark'); if (mark) mark.scrollIntoView({block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth'}); syncWorkspaceVoice(p); };
   document.querySelectorAll('[data-fact]').forEach(r => { r.onclick = () => select(r.dataset.fact); });
   $('#repull').onclick = () => { if (window.confirm('Extract again from today’s note? Your edits to the model input and later note updates will be replaced.')) pullChart(p); };
   $('#inputForm').onsubmit = e => {
     e.preventDefault();
-    const next = readInputForm(e.target), strip = x => JSON.stringify({...x, troponin_ng_l: []});
+    if(busy.has(p.id))return;
+    const next = readInputForm(e.target);
+    inputDrafts.delete(p);
+    next.troponin_ng_l = troponinObservations(p).map(item => item.value);
+    const strip = x => JSON.stringify({...x, comorbidities:[...x.comorbidities].sort(), troponin_ng_l: []});
     if (strip(next) !== strip(p.input)) { p.revision++; p.completed = false; p.notes.push({type: 'Chart correction', text: 'Model input edited by the clinician before scoring.', revision: p.revision, time: new Date().toISOString()}); }
     p.modelOverrides = {...(p.modelOverrides ?? {})};
     for (const [key, value] of Object.entries(next)) {
-      if (key !== 'troponin_ng_l' && JSON.stringify(value) !== JSON.stringify(p.proposedInput?.[key])) {
+      if (key !== 'troponin_ng_l' && JSON.stringify(key === 'comorbidities' ? [...value].sort() : value) !== JSON.stringify(key === 'comorbidities' ? [...(p.proposedInput?.[key] || [])].sort() : p.proposedInput?.[key])) {
         p.modelOverrides[key] = value;
       } else if (key !== 'troponin_ng_l' && JSON.stringify(value) !== JSON.stringify(p.input[key])) {
         delete p.modelOverrides[key];
       }
     }
-    p.input = next; p.confirmed = true; persist();
+    p.input = next; p.confirmed = true;
+    syncConfirmedReview(p);
+    p.scoreBaseline = {input: structuredClone(next), eventCount: p.voiceSourceEvents?.length ?? 0};
+    persist();
     startConfirmedAssessment(p);
     runPredictions(p).then(() => { if (!flowErrors.has(p.id)) toast(p.prediction?.model_status === 'ready' ? 'Chart confirmed and scored.' : 'Chart confirmed. The model file is not loaded, so there is no estimate yet.'); });
   };

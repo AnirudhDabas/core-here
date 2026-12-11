@@ -7,7 +7,7 @@ import re
 from threading import Lock
 
 from backend import model
-from backend.mapping import facts_to_input
+from backend.mapping import COMORBIDITY_PATTERNS, ECG_FLAGS, PRIOR_IHD, SYMPTOM_FLAGS, facts_to_input
 from backend.schemas import ClinicalInput, PredictResponse
 from backend.voice_provider import voice_error
 from backend.voice_schemas import CasePredictionRequest, CasePredictionResponse, ConfirmedTroponin
@@ -47,6 +47,30 @@ def confirmed_observations(body: CasePredictionRequest) -> list[ConfirmedTroponi
     )
 
 
+def update_reviewed_input(reviewed: ClinicalInput, mapped: ClinicalInput, fields: set[str]) -> ClinicalInput:
+    """Keep reviewed table, note and chart inputs unless the physician edited that finding."""
+    updates = {}
+    for field, key in (("age", "age"), ("sex", "sex"), ("respiratory_rate", "resp_rate_first")):
+        if field in fields:
+            updates[key] = getattr(mapped, key)
+    if any(PRIOR_IHD.search(field) for field in fields):
+        updates["prior_ischemic_heart_disease"] = mapped.prior_ischemic_heart_disease
+    changed_conditions = {category for pattern, category in COMORBIDITY_PATTERNS
+                          if any(re.search(pattern, field) for field in fields)}
+    if changed_conditions:
+        updates["comorbidities"] = ([c for c in reviewed.comorbidities if c not in changed_conditions] +
+                                    [c for c in mapped.comorbidities if c in changed_conditions])
+    symptoms = {flag: getattr(mapped.symptoms, flag) for field, flag in SYMPTOM_FLAGS.items() if field in fields}
+    if any(re.search(r"cough|fever|chill", field) for field in fields):
+        symptoms["cough_or_fever"] = mapped.symptoms.cough_or_fever
+    if symptoms:
+        updates["symptoms"] = reviewed.symptoms.model_copy(update=symptoms)
+    if mapped.ecg and any(f.startswith("ecg_") and f != "ecg_change_chronicity" for f in fields):
+        ecg_flags = {flag: getattr(mapped.ecg, flag) for field, flag in ECG_FLAGS.items() if field in fields}
+        updates["ecg"] = reviewed.ecg.model_copy(update=ecg_flags) if reviewed.ecg else mapped.ecg
+    return reviewed.model_copy(update=updates)
+
+
 def confirmed_input(body: CasePredictionRequest) -> ClinicalInput:
     observations = confirmed_observations(body)
     eligible = [
@@ -68,6 +92,10 @@ def confirmed_input(body: CasePredictionRequest) -> ClinicalInput:
     except ValueError:
         raise voice_error(422, "invalid_model_input", "Confirmed facts could not be mapped to the model.",
                           body.analysis_run_id) from None
+    if body.reviewed_input is not None:
+        edited = set(body.edited_fact_ids)
+        fields = {f.field for f in current_facts if f.id in edited}
+        mapped = update_reviewed_input(body.reviewed_input, mapped, fields)
     overrides = body.model_overrides
     updates = {name: getattr(overrides, name) for name in overrides.model_fields_set
                if name != "troponin_ng_l"} if overrides else {}

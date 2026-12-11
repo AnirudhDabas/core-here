@@ -90,6 +90,18 @@ def test_no_ecg_facts_means_no_ecg():
     assert x.ecg is None and x.troponin_ng_l == []
 
 
+def test_fresh_organizer_extraction_reads_both_labeled_rows(monkeypatch):
+    from extraction.extract import extract
+    monkeypatch.setattr("extraction.extract.call_llm", lambda note, client: [])
+    note = (Path(__file__).resolve().parents[2] / "frontend/notes/shah.txt").read_text(encoding="utf-8")
+    facts = extract(note).facts
+    assert any(f.field == "home_medication" and f.value == "Acetylsalicylic acid 81 mg PO daily" for f in facts)
+    assert any(f.field == "chest_pain" and f.status == "absent" for f in facts)
+    assert [(fact.value, fact.unit) for fact in facts if fact.field == "troponin"] == [("185", "ng/L"), ("342", "ng/L")]
+    assert all(fact.source_text in note for fact in facts)
+    assert not extract(note.replace("185 ng/L", "pending")).facts
+
+
 def test_troponin_without_times_keeps_note_order():
     x, notes = facts_to_input([_fact(1, "troponin", "185", "ng/L"), _fact(2, "troponin", "342", "ng/L", "3 hours")])
     assert x.troponin_ng_l == [185, 342] and any("note order" in n for n in notes)
@@ -164,17 +176,32 @@ def test_query_has_findings_but_no_identifiers():
     assert "Shah" not in q and "64" not in q
 
 
-def test_search_filters_sites_and_ranks():
-    from backend import evidence
-    long = lambda word: " ".join(f"Sentence {i} about {word} and troponin interpretation in adults." for i in range(12))
-    pages = [{"url": "https://www.ahajournals.org/doi/x", "title": "A", "text": long("kidney"), "publishedDate": "2018-09-25T00:00:00.000Z"},
-             {"url": "https://evil.example.com/x", "title": "B", "text": long("kidney")},
-             {"url": "https://pmc.ncbi.nlm.nih.gov/articles/1/", "title": "C", "text": long("liver")}]
-    r = evidence.search("troponin in CKD?", None, top_n=3, exa=lambda q: pages, client=_FakeRerank())
-    assert r.passages and all("example.com" not in p.url for p in r.passages)
-    assert r.passages[0].publisher == "www.ahajournals.org" and r.passages[0].published_date == "2018-09-25"
-    assert all(p.status == "external_not_reviewed" for p in r.passages)
-    assert any("evil.example.com" in w for w in r.warnings)
+def test_ccs_retrieves_by_embed_then_rerank(monkeypatch):
+    from types import SimpleNamespace as NS
+    from backend import ccs_retrieval as ccs
+    calls = []
+    source = ccs.catalog()[-1]
+    class Client:
+        def embed(self, **kw):
+            calls.append(kw["input_type"])
+            vectors = [[1, 0] if source["text"] in t or kw["input_type"] == "search_query" else [0, 1] for t in kw["texts"]]
+            return NS(embeddings=NS(float_=vectors))
+
+        def rerank(self, **kw):
+            assert len(kw["documents"]) == 12 and source["text"] in kw["documents"][0]
+            return NS(results=[NS(index=0, relevance_score=0.93)])
+    monkeypatch.setattr(ccs, "get_client", Client)
+    ccs.document_index.cache_clear()
+    try:
+        query = ccs.case_query("Guidelines?", "rising troponin", 0.28)
+        assert "28.00%" in query and "rising troponin" in query
+        for _ in range(2):
+            result = ccs.retrieve(query, 1)
+            assert result.passages[0].url == source["url"]
+        assert calls == ["search_document", "search_query", "search_query"]
+        assert {p["url"].split("#")[0] for p in ccs.catalog()} == {url for _, url in ccs.SOURCES.values()}
+    finally:
+        ccs.document_index.cache_clear()
 
 
 def test_review_items_with_unknown_citations_are_dropped():
@@ -210,3 +237,15 @@ def test_review_schema_keeps_all_required_fields():
     from extraction.extract import _inline_schema
     item = _inline_schema(evidence._ItemList)["properties"]["items"]["items"]
     assert set(item["required"]) == set(item["properties"])
+
+
+def test_placeholder_is_unavailable_on_clinical_routes(monkeypatch, tmp_path):
+    import json
+    path = tmp_path / "mi_model.json"
+    artifact = model.load_artifact(FIXTURE)
+    artifact["_note"] = "PLACEHOLDER, with simulated bootstrap"
+    path.write_text(json.dumps(artifact), encoding="utf-8")
+    monkeypatch.setenv("MODEL_PATH", str(path))
+    client = TestClient(app)
+    assert client.get("/health").json()["model_status"] == "pending"
+    assert client.post("/predict", json=SHAH).json()["probability"] is None

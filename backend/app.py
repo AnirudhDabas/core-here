@@ -7,6 +7,8 @@ The UI is served at http://localhost:8000/ and the interactive API docs at http:
 
 from __future__ import annotations
 
+from pickle import UnpicklingError
+
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
@@ -15,7 +17,9 @@ from extraction.config import REPO_ROOT, has_live_access
 from extraction.extract import extract
 from extraction.update import apply_update
 
-from backend import board, chart, context, evidence, model
+from backend import board, chart, context, evidence, model, tables
+from backend import ccs_retrieval
+from backend.translate import router as translation_router
 from backend.mapping import facts_to_input
 from backend.assessment import router as assessment_router
 from backend.voice import _origin as voice_origin, router as voice_router
@@ -26,20 +30,25 @@ from backend.schemas import (BriefResponse, CaseContext, ChartHistory, ClinicalI
                              ReviewResponse, UpdateRequest, UpdateResponse)
 
 app = FastAPI(title="bettER API", version="0.1.0")
+app.include_router(translation_router)
 # The frontend is a static file (file:// or any local port), so allow any origin. No cookies are used.
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
 
 
 def current_model():
     """(artifact, source name), reloaded when the file changes so a new joblib needs no restart."""
-    path = model.model_path()
-    if path is None:
+    selection = model.selected_model()
+    if selection == "unavailable":
         return None, None
-    stamp = (str(path), path.stat().st_mtime)
-    if getattr(app.state, "model_stamp", None) != stamp:
-        app.state.artifact = model.load_artifact(path)
-        app.state.model_stamp = stamp
-    return app.state.artifact, path.name
+    path = model.MOCK_PATH if selection == "mock" else model.model_path()
+    if path is None or not path.is_file():
+        return None, None
+    try:
+        stat = path.stat()
+        artifact = model.load_selected(path, selection, stat.st_mtime_ns, stat.st_size)
+    except (OSError, ValueError, ImportError, EOFError, TypeError, KeyError, UnpicklingError):
+        return None, None
+    return artifact, path.name if artifact else None
 
 
 def _cohere(call):
@@ -53,10 +62,60 @@ def _cohere(call):
         raise HTTPException(502, f"External call failed: {type(exc).__name__}: {exc}")
 
 
+TABLE_FIELDS = ("age", "sex", "comorbidities", "troponin", "ecg", "respiratory_rate")
+
+
+def _from_records(x: ClinicalInput, mapper_notes: list[str], encounter_id, patient_id):
+    """Replace what the note gave with what the patient's records hold, and say where each value came from.
+
+    A model input can come from three places. Later ones are used only when the earlier ones have nothing:
+      1. coded encounter tables   backend/tables.py reads demo_data/*.csv by encounter_id (age, sex, comorbidities,
+                                  troponin, ECG, respiratory rate, and symptoms listed as admission reasons)
+      2. patient record           backend/chart.py reads the FHIR Patient resource by patient_id (sex only)
+      3. today's note             backend/mapping.py facts_to_input(), from the facts Cohere extracted (everything else)
+
+    Returns three things for the review screen:
+      input    the merged ClinicalInput
+      notes    messages for the clinician, in this order:
+                 table_notes   written by tables.merge(): which inputs the tables supplied or changed
+                 record_notes  written here: the note and the patient record disagree on sex
+                 mapper_notes  written by facts_to_input(): what it was unsure of in the note
+      sources  {field: source} for inputs from 1 or 2; a field that is not listed came from the note
+    """
+    sources: dict[str, str] = {}
+
+    # 1. coded encounter tables (no rows for this encounter: x is returned unchanged and table_notes is empty)
+    x, table_notes = tables.merge(x, encounter_id)
+    if table_notes:
+        sources = {field: "coded encounter tables" for field in TABLE_FIELDS}
+
+    # 2. patient record, for sex, when the tables did not have this encounter
+    record_notes: list[str] = []
+    if patient_id and "sex" not in sources:
+        try:
+            record_sex = chart.history(patient_id).sex
+        except Exception:  # sex then stays as read from the note; the past-records panel reports the failure
+            record_sex = None
+        if record_sex:
+            if x.sex and x.sex != record_sex:
+                record_notes.append(f"sex in the note ({x.sex}) differs from the patient record ({record_sex}); the patient record was used")
+            x = x.model_copy(update={"sex": record_sex})
+            sources["sex"] = "patient record (FHIR Patient.gender)"
+
+    # 3. the mapper wrote its notes before steps 1 and 2: drop the ones a record has now answered
+    filled = {"age": x.age, "sex": x.sex, "respiratory rate": x.resp_rate_first}
+    mapper_notes = [n for n in mapper_notes
+                    if not any(value is not None and n.startswith(f"{label} not found") for label, value in filled.items())]
+    if "sex" in sources:
+        mapper_notes = [n for n in mapper_notes if not n.startswith("sex was not among the extracted facts")]
+    return x, table_notes + record_notes + mapper_notes, sources
+
+
 @app.get("/health", response_model=Health)
 def health():
     artifact, source = current_model()
     return Health(model_status="ready" if artifact else "pending", model_source=source,
+                  model_selection=model.selected_model(), model_version=artifact.get("_version") if artifact else None,
                   cohere_configured=has_live_access(), exa_configured=evidence.exa_configured(),
                   chart_source=chart.chart_source())
 
@@ -70,29 +129,43 @@ def predict(body: ClinicalInput):
 @app.post("/extract", response_model=ExtractResponse)
 def extract_note(body: ExtractRequest):
     result = _cohere(lambda: extract(body.note_text))
-    model_input, notes = facts_to_input(result.facts, body.note_text)
-    return ExtractResponse(extraction=result, model_input=model_input, mapping_notes=notes)
+    model_input, mapper_notes = facts_to_input(result.facts, body.note_text)  # from today's note
+    model_input, notes, sources = _from_records(model_input, mapper_notes, body.encounter_id, body.patient_id)
+    return ExtractResponse(extraction=result, model_input=model_input, mapping_notes=notes, input_sources=sources)
 
 
 @app.post("/update", response_model=UpdateResponse)
 def update_facts(body: UpdateRequest):
     result = _cohere(lambda: apply_update(body.facts, body.new_note))
-    model_input, notes = facts_to_input(result.facts)
-    return UpdateResponse(update=result, model_input=model_input, mapping_notes=notes)
+    model_input, mapper_notes = facts_to_input(result.facts)  # from the note facts after the update
+    model_input, notes, sources = _from_records(model_input, mapper_notes, body.encounter_id, body.patient_id)
+    return UpdateResponse(update=result, model_input=model_input, mapping_notes=notes, input_sources=sources)
 
 
 @app.post("/evidence/search", response_model=EvidenceResponse)
 def evidence_search(body: EvidenceRequest):
-    """Exa search on the allowed sites, reranked by Cohere. Results are external and not reviewed."""
-    if not evidence.exa_configured():
-        raise HTTPException(503, "Exa is not configured: set EXA_API_KEY in .env")
-    return _cohere(lambda: evidence.search(body.question, body.model_input, body.top_n))
+    findings = ccs_retrieval.fact_terms(body.facts)
+    probability = None
+    if body.model_input is not None:
+        findings = "; ".join(filter(None, [evidence.describe_findings(body.model_input), findings]))
+        score = predict(body.model_input)
+        if score.model and score.model.kind == "approved":
+            probability = score.probability
+    query = ccs_retrieval.case_query(body.question, findings, probability)
+    return _cohere(lambda: ccs_retrieval.retrieve(query, body.top_n))
 
 
 @app.post("/review/draft", response_model=ReviewResponse)
 def review_draft(body: ReviewRequest):
     """Cohere drafts review items that cite the given facts and passages; unknown citations are dropped."""
-    return _cohere(lambda: evidence.draft_review_items(body.facts, body.passages))
+    known = {p["id"]: p for p in ccs_retrieval.catalog()}
+    passages = []
+    for submitted in body.passages:
+        row = known.get(submitted.id)
+        if row is None or submitted.text != row["text"] or submitted.url != row["url"]:
+            raise HTTPException(422, "Review drafts require passages retrieved from the CCS collection.")
+        passages.append(submitted.model_copy(update=row))
+    return _cohere(lambda: evidence.draft_review_items(body.facts, passages))
 
 
 @app.get("/chart/history", response_model=ChartHistory)
@@ -129,6 +202,12 @@ def board_handoff(body: board.BoardRequest):
 def board_ask(body: board.AskRequest):
     """A fast Cohere model answers a question about the board by calling filter and lookup tools over it."""
     return _cohere(lambda: board.ask(body))
+
+
+@app.post("/board/watch", response_model=board.ChangeResponse, tags=["board"])
+def board_watch(body: board.BoardPatient):
+    """Runs when a new result reaches the board: a cited one-line explanation and, if needed, a status proposal."""
+    return _cohere(lambda: board.watch(body))
 
 
 @app.post("/voice/predict", response_model=CasePredictionResponse, tags=["voice"])

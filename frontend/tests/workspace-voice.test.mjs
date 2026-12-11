@@ -6,6 +6,7 @@ import {applyVoiceProposal} from '../voice-case-store.mjs';
 import {invalidateAssessment, previousAssessment} from '../assessment-state.mjs';
 
 const workspaceSource = await readFile(new URL('../workspace-voice.js', import.meta.url), 'utf8');
+const comparisonSource = await readFile(new URL('../revision-review.js', import.meta.url), 'utf8');
 const chartSource = await readFile(new URL('../chart.js', import.meta.url), 'utf8');
 const timelineSource = await readFile(new URL('../timeline.js', import.meta.url), 'utf8');
 
@@ -42,6 +43,8 @@ function harness(patient) {
     patients: [patient], factsOf: p => p.extraction.facts, assessmentHelpers: {invalidateAssessment, previousAssessment},
     persist: () => { lifecycle.persists++; }, render() {}, fakePanel, fakeRefresh,
   });
+  runInContext(chartSource, ctx);
+  runInContext(comparisonSource,ctx);
   runInContext(workspaceSource.replace("import('./voice-panel.mjs')", 'Promise.resolve(fakePanel)')
     .replace("import('./voice-refresh.mjs')", 'Promise.resolve(fakeRefresh)')
     .replace("import('./assessment-state.mjs')", 'Promise.resolve(assessmentHelpers)'), ctx);

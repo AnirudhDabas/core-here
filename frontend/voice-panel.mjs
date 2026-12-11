@@ -18,9 +18,7 @@ function element(name, text) {
 }
 
 function showAnswer(container, answer) {
-  container.append(element('p', answer.retrieval_mode === 'linked_guideline'
-    ? 'On-file excerpts from the 2022 ACC pathway.'
-    : 'Sources retrieved by evidence search.'));
+  container.append(element('p', 'Guideline evidence · for physician review'));
   const sources = new Map(answer.passages.map(passage => [passage.id, passage]));
   const facts = new Map(answer.facts.map(fact => [fact.id, fact]));
   for (const item of answer.items) {
@@ -61,22 +59,23 @@ function showAnswer(container, answer) {
 export function mountVoicePanel(host, workspace) {
   host.innerHTML = `
     <section class="panel" aria-label="Physician voice">
-      <div class="panel-head"><h2>Voice</h2><span data-voice="case"></span></div>
-      <div class="card-body">
-        <div class="voice-toolbar">
-          <button type="button" class="button primary" data-voice="record">Record with microphone</button>
+      <div class="panel-head"><h2>Physician copilot</h2><span data-voice="case"></span><button class="detail-link" id="closeVoice" type="button">Close</button></div>
+      <div class="card-body"><div class="voice-studio">
+        <div class="record-deck"><span data-voice="mic-state">Microphone off</span><copilot-ribbon class="voice-ribbon"></copilot-ribbon><div class="voice-toolbar">
+          <button type="button" class="button primary" data-voice="record">Start recording</button>
           <button type="button" class="button" data-voice="stop" hidden>Stop</button>
           <button type="button" class="button" data-voice="cancel" hidden>Discard turn</button>
           <meter aria-label="Microphone input level" min="0" max="1" data-voice="meter" hidden></meter>
           <span data-voice="duration" hidden></span>
-        </div>
-        <p class="tool-hint" data-voice="selection" hidden></p>
+        </div></div>
+        <div class="voice-composer"><p class="tool-hint" data-voice="selection" hidden></p>
         <p role="status" aria-live="polite" data-voice="status"></p>
         <audio controls data-voice="replay" hidden></audio>
-        <label>Transcript or typed input<textarea data-voice="text" rows="3" maxlength="4000"></textarea></label>
-        <button type="button" class="button" data-voice="submit">Interpret text</button>
+        <div class="voice-prompts" data-voice="prompts"><button type="button" data-question="Show me the troponin trend.">Show troponin trend ↗</button><button type="button" data-question="What evidence supports the assessment?">Explain the evidence ↗</button><button type="button" data-question="Does the STEMI reperfusion passage apply to this patient?">Check STEMI passage applicability ↗</button></div>
+        <label>Your request<textarea placeholder="Ask about the case or describe a chart update…" data-voice="text" rows="3" maxlength="4000"></textarea></label>
+        <button type="button" class="button" data-voice="submit">Submit</button>
         <button type="button" class="button" data-voice="retry" hidden>Retry</button>
-        <div data-voice="output"></div>
+        </div></div><div data-voice="output"></div>
         <div class="voice-toolbar">
           <button type="button" class="button primary" data-voice="apply" hidden>Apply update</button>
           <button type="button" class="button" data-voice="edit" hidden>Edit transcript</button>
@@ -84,18 +83,25 @@ export function mountVoicePanel(host, workspace) {
       </div>
     </section>`;
   const get = name => host.querySelector('[data-voice="' + name + '"]');
+  host.querySelector('#closeVoice').onclick = () => document.querySelector('#openPhysicianVoice')?.click();
   const input = get('text');
   let lastStatus = null;
   let retryTimer;
 
   function paint(turn) {
     const phase = turn?.status;
+    const ribbon = host.querySelector('copilot-ribbon');
+    ribbon.dataset.state = phase || 'idle';
+    get('mic-state').textContent = phase === 'recording' ? 'Microphone on' :
+      phase === 'requesting_microphone' ? 'Requesting microphone' : 'Microphone off';
     if (phase === 'recording') {
+      ribbon.dataset.level = Math.min(1,(turn.meter?.level ?? 0)*4);
       get('meter').value = Math.min(1, (turn.meter?.level ?? 0) * 4);
       get('duration').textContent = Math.floor(turn.meter?.seconds ?? 0) + ' s';
       if (lastStatus === phase) return;
     }
     const current = workspace.readCase();
+    get('prompts').hidden = Boolean(phase) || !current;
     get('case').textContent = current?.name ?? current?.id ?? 'Select a case';
     const selected = current?.observations.find(item => item.fact_id === current.selected_observation_id);
     const selection = get('selection');
@@ -105,7 +111,12 @@ export function mountVoicePanel(host, workspace) {
     get('record').disabled = !current || PROCESSING_AUDIO.has(phase) || phase === 'applying' ||
       phase === 'awaiting_review';
     const recording = phase === 'recording';
+    get('record').hidden = recording;
     get('stop').hidden = !recording;
+    if (recording && lastStatus !== phase) {
+      host.scrollIntoView({block:'start',behavior:'instant'});
+      get('stop').focus({preventScroll:true});
+    }
     get('meter').hidden = !recording;
     get('duration').hidden = !recording;
     get('cancel').hidden = !turn;
@@ -124,7 +135,7 @@ export function mountVoicePanel(host, workspace) {
       replay.removeAttribute('src');
       replay.load();
     }
-    replay.hidden = !turn?.replay_url;
+    replay.hidden = !turn?.replay_url || turn.transcript !== turn.raw_transcript;
     if (input.value !== (turn?.transcript ?? '')) input.value = turn?.transcript ?? '';
     input.disabled = !current || PROCESSING_AUDIO.has(phase) || phase === 'applying';
     get('submit').disabled = input.disabled || phase === 'awaiting_review';
@@ -160,6 +171,7 @@ export function mountVoicePanel(host, workspace) {
     } else if (phase === 'answered') {
       showAnswer(output, turn.result);
     } else if (phase === 'applied') {
+      if (workspace.comparison) output.insertAdjacentHTML('beforeend',workspace.comparison(turn.result.revision));
       output.append(element('p', `Revision ${turn.result.revision} · ${turn.result.operations.length} reviewed change(s)`));
     }
     lastStatus = phase;
@@ -179,6 +191,15 @@ export function mountVoicePanel(host, workspace) {
     }
   };
   document.addEventListener('keydown', keys);
+  for (const button of get('prompts').querySelectorAll('[data-question]')) {
+    button.onclick = () => { if (!controller.turn) void controller.type(button.dataset.question); };
+  }
+  input.onkeydown = event => {
+    if ((event.ctrlKey || event.metaKey) && event.key === 'Enter') {
+      event.preventDefault();
+      get('submit').click();
+    }
+  };
   get('record').onclick = () => { void controller.record(); };
   get('stop').onclick = () => { void controller.stop(); };
   get('cancel').onclick = discard;
@@ -198,7 +219,17 @@ export function mountVoicePanel(host, workspace) {
   void voiceClient.config().then(config => { controller.recorder.maxSeconds = config.max_seconds; }).catch(() => {});
   paint(null);
   return {
-    focusRecord() { get('record').focus(); },
+    askQuestion(text) {
+      if (controller.turn || input.value.trim()) {
+        get('status').textContent = 'Finish the current request or discard it before starting another.';
+        return;
+      }
+      void controller.type(text);
+    },
+    focusRecord() {
+      host.scrollIntoView({block:'start',behavior:'instant'});
+      get('record').focus({preventScroll:true});
+    },
     caseChanged() {
       controller.caseChanged();
       paint(controller.turn);

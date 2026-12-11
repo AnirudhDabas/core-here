@@ -134,3 +134,74 @@ def test_ask_falls_back_to_command_a_plus():
     fake = Flaky([_resp(text="none"), _resp(json.dumps(final))])
     out = board.ask(board.AskRequest(patients=_patients(), question="anyone overdue?"), client=fake)
     assert out.model == board.MODEL and out.answer == "No one is overdue."
+
+
+def test_care_status_is_on_the_board_and_filterable():
+    ps = _patients()
+    ps[0].care_status, ps[0].care_status_set_by_team = "Cardiology consult", True
+    ps[1].care_status = "Awaiting work-up"
+    text = " ".join(t for _, t in board.patient_items(ps[0]))
+    assert "Care status: Cardiology consult (set by the care team)." in text
+    hits = board.filter_patients(ps, board.FilterArgs(care_status="cardiology consult"))
+    assert [p.id for p in hits] == ["shah-demo"]
+    assert "Cardiology consult" in board.FILTER_SCHEMA["properties"]["care_status"]["enum"]
+
+
+def _call(cid, name, args):
+    return SimpleNamespace(id=cid, function=SimpleNamespace(name=name, arguments=json.dumps(args)))
+
+
+def test_ask_proposes_actions_without_changing_anything():
+    ps = _patients()
+    steps = [
+        _resp(tool_calls=[_call("c1", "get_patient", {"patient_id": "shah-demo"})]),
+        _resp(tool_calls=[
+            _call("c2", "propose_status_change", {"patient_id": "shah-demo", "status": "Cardiology consult", "reason": "Troponin rose to 342 ng/L."}),
+            _call("c3", "propose_note", {"patient_id": "shah-demo", "text": "hs-troponin I 185 then 342 ng/L. Model estimate 62%. Cardiology consult requested."}),
+            _call("c4", "propose_status_change", {"patient_id": "ghost", "status": "Stable", "reason": "x"}),
+            _call("c5", "propose_note", {"patient_id": "demo0003", "text": "Stable."}),
+        ]),
+        _resp(text="done"),
+        _resp(json.dumps({"answer": "Proposed a cardiology consult status and a note for Rohan Shah; both wait for your approval.", "patient_ids": [], "open_patient_id": ""})),
+    ]
+    out = board.ask(board.AskRequest(patients=ps, question="Put Rohan Shah down for a cardiology consult and draft a note"), client=FakeClient(steps))
+    assert [(a.type, a.patient_id, a.status) for a in out.actions] == [("set_status", "shah-demo", "Cardiology consult"), ("draft_note", "shah-demo", None)]
+    assert out.patient_ids == ["shah-demo"]
+    assert any("refused: no such patient" in c for c in out.tool_calls)
+    assert any("refused: read this patient" in c for c in out.tool_calls)   # note for a patient it never read
+    assert ps[0].care_status is None                                           # the board itself is untouched
+
+
+def test_proposals_are_checked():
+    ps = _patients()
+    ps[0].care_status, ps[0].care_status_set_by_team = "Cardiology consult", True
+    props = {}
+    assert "already set" in board._propose(ps, "propose_status_change", {"patient_id": "shah-demo", "status": "Cardiology consult", "reason": ""}, set(), props)["error"]
+    assert "already automatic" in board._propose(ps, "propose_status_change", {"patient_id": "demo0004", "status": "Automatic", "reason": ""}, set(), props)["error"]
+    assert "percentage" in board._propose(ps, "propose_note", {"patient_id": "shah-demo", "text": "Risk 90%."}, {"shah-demo"}, props)["error"]
+    assert "must be one of" in board._propose(ps, "propose_status_change", {"patient_id": "shah-demo", "status": "Discharged home", "reason": ""}, set(), props)["error"]
+    ok = board._propose(ps, "propose_status_change", {"patient_id": "shah-demo", "status": "Automatic", "reason": "Back to the board"}, set(), props)
+    assert ok["proposed"] and not props == {}
+
+
+def test_watch_explains_change_and_checks_it():
+    shah = _patients()[0]
+    good = {"line": "Troponin rose from 185 to 342 ng/L; estimate 47% to 62%.", "cites": ["shah-demo.5", "shah-demo.4"],
+            "proposed_status": "Cardiology consult", "status_reason": "Rising troponin."}
+    out = board.watch(shah, client=FakeClient([_resp(json.dumps(good))]))
+    assert out.line.startswith("Troponin rose") and set(out.cited_text) == {"shah-demo.5", "shah-demo.4"}
+    assert out.proposed_status == "Cardiology consult"
+
+    bad = {"line": "Risk now 90%.", "cites": ["shah-demo.4"], "proposed_status": "Discharged", "status_reason": ""}
+    out = board.watch(shah, client=FakeClient([_resp(json.dumps(bad))]))
+    assert out.line is None and out.proposed_status is None and len(out.dropped) == 2
+
+    shah.care_status = "Cardiology consult"
+    same = {"line": "Troponin rose to 342 ng/L.", "cites": ["shah-demo.5"], "proposed_status": "Cardiology consult", "status_reason": ""}
+    assert board.watch(shah, client=FakeClient([_resp(json.dumps(same))])).proposed_status is None
+
+
+def test_watch_endpoint_needs_cohere(monkeypatch):
+    monkeypatch.setattr("backend.app.has_live_access", lambda: False)
+    r = TestClient(app).post("/board/watch", json=_patients()[0].model_dump())
+    assert r.status_code == 503

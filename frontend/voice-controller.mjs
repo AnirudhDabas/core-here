@@ -195,7 +195,7 @@ export class VoiceController {
   async answer(turn) {
     const snapshot = this.readCase();
     const result = await this.request(turn, 'answering', (identity, signal) => this.client.answer({
-      ...identity, question: turn.plan.question, facts: snapshot.facts,
+      ...identity, question: turn.plan.question, facts: snapshot.facts, risk_probability: snapshot.guideline_probability ?? null,
     }, signal), () => this.answer(turn));
     if (result) this.publish('answered', {result});
   }

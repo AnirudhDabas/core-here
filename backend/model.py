@@ -8,6 +8,8 @@ the notebook's score() function.
 
 from __future__ import annotations
 
+from functools import lru_cache
+from hashlib import sha256
 import json
 import math
 import os
@@ -20,6 +22,42 @@ from backend.schemas import ClinicalInput, Contribution, Interval, ModelInfo, Pr
 
 DEFAULT_PATHS = ("models/mi_model.joblib", "models/mi_model.json", "mi_model.joblib", "mi_model.json")
 REQUIRED_KEYS = ("features", "impute_median", "scale_mean", "scale_sd", "weight", "intercept")
+
+
+MOCK_PATH = REPO_ROOT / "models" / "development" / "team_mock.json"
+
+
+def selected_model() -> str:
+    settings = _read_dotenv(REPO_ROOT / ".env")
+    mode = os.environ.get("SIX_HOURS_MODE", settings.get("SIX_HOURS_MODE", "production")).lower()
+    selection = os.environ.get("MODEL_SELECTION", settings.get("MODEL_SELECTION", "approved")).lower()
+    if mode in {"production", "demo", "development"} and selection == "approved":
+        return "approved"
+    if mode == "development" and selection == "mock":
+        return "mock"
+    return "unavailable"
+
+
+@lru_cache(maxsize=4)
+def load_selected(path: Path, selection: str, modified_ns: int, size: int):
+    """Cache by artifact, selection and filesystem revision."""
+    artifact = load_artifact(path)
+    marker = str(artifact.get("_note", "")) + str(artifact.get("training", {}).get("status", ""))
+    illustrative = any(word in marker.casefold() for word in ("placeholder", "test fixture", "simulated bootstrap", "mock"))
+    if selection == "approved" and illustrative:
+        return None
+    if selection == "mock" and (path != MOCK_PATH or not illustrative):
+        return None
+    features = artifact["features"]
+    if not features or len(set(features)) != len(features):
+        return None
+    for feature in features:
+        parameters = [artifact[name][feature] for name in ("weight", "scale_mean", "impute_median", "scale_sd")]
+        if not all(math.isfinite(value) for value in parameters) or artifact["scale_sd"][feature] <= 0:
+            return None
+    if not math.isfinite(artifact["intercept"]):
+        return None
+    return {**artifact, "_kind": selection, "_version": sha256(path.read_bytes()).hexdigest()}
 
 
 def model_path() -> Optional[Path]:
@@ -120,13 +158,16 @@ def predict(x: ClinicalInput, artifact: Optional[dict], source: str = "") -> Pre
         z += term
         contributions.append(Contribution(feature=k, value=v, log_odds=round(term, 4)))
     contributions.sort(key=lambda c: -abs(c.log_odds))
-    interval = bootstrap_interval(m, used)
-    if interval is None:
+    mock = m.get("_kind") == "mock"
+    interval = None if mock else bootstrap_interval(m, used)
+    if mock:
+        warnings.append("Illustrative prediction · development mock model.")
+    elif interval is None:
         warnings.append("No uncertainty interval: the model file has no bootstrap section")
-    t = m.get("training", {})
+    t = {} if mock else m.get("training", {})
     return PredictResponse(
         model_status="ready",
-        model=ModelInfo(name=m.get("model", "unknown"), target=m.get("target", "unknown"),
+        model=ModelInfo(kind=m.get("_kind", "approved"), version=m.get("_version"), name=m.get("model", "unknown"), target=m.get("target", "unknown"),
                         window_hours=m.get("window_hours", 6.0), n_features=len(m["features"]),
                         training=t, source=source),
         probability=round(1 / (1 + math.exp(-z)), 4),

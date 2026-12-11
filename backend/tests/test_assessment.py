@@ -209,3 +209,17 @@ def test_prediction_recomputes_for_withdrawal_but_reuses_identical_model_inputs(
     assert before["fingerprint"] != after["fingerprint"] == unrelated["fingerprint"]
     assert after["model_input"]["troponin_ng_l"] == [185]
     assert unrelated["reused"] and unrelated["prediction"] == after["prediction"]
+
+
+def test_voice_rescore_preserves_confirmed_chart_inputs_and_updates_edited_fields(client):
+    from backend.tests.test_api import SHAH
+
+    reviewed = dict(SHAH, resp_rate_first=26)
+    facts = [fact("age", "age", "70"), fact("sugar", "diabetes", "diabetes"),
+             fact("history", "ecg_change_chronicity", "pre-existing")]
+    request = dict(case_id="shah-demo", case_revision=2, analysis_run_id="confirmed-inputs",
+                   facts=facts, observations=[], reviewed_input=reviewed, edited_fact_ids=["history"])
+    answer = client.post("/voice/predict", json=request).json()
+    assert answer["model_input"] == {**reviewed, "troponin_ng_l": []}
+    answer = client.post("/voice/predict", json={**request, "edited_fact_ids": ["age"]}).json()
+    assert answer["model_input"] == {**reviewed, "troponin_ng_l": [], "age": 70}

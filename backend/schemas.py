@@ -59,6 +59,8 @@ class Contribution(BaseModel):
 
 
 class ModelInfo(BaseModel):
+    kind: Literal["approved", "mock"] = "approved"
+    version: Optional[str] = None
     name: str
     target: str
     window_hours: float
@@ -92,23 +94,29 @@ class PredictResponse(BaseModel):
 
 class ExtractRequest(BaseModel):
     note_text: str
+    encounter_id: Optional[str] = Field(None, description="if the coded tables hold this encounter, their values replace the note's")
+    patient_id: Optional[str] = Field(None, description="chart (FHIR) patient id; sex is taken from the patient record when it has one")
 
 
 class ExtractResponse(BaseModel):
     extraction: ExtractionResult
     model_input: ClinicalInput = Field(description="proposed /predict body built from the facts; review before sending")
     mapping_notes: list[str] = []
+    input_sources: dict[str, str] = Field({}, description="inputs that did not come from the note: field -> where the value came from")
 
 
 class UpdateRequest(BaseModel):
     facts: list[Fact]
     new_note: str
+    encounter_id: Optional[str] = None
+    patient_id: Optional[str] = None
 
 
 class UpdateResponse(BaseModel):
     update: UpdateResult
     model_input: ClinicalInput
     mapping_notes: list[str] = []
+    input_sources: dict[str, str] = {}
 
 
 class Passage(BaseModel):
@@ -123,6 +131,7 @@ class Passage(BaseModel):
 
 
 class EvidenceRequest(BaseModel):
+    facts: list[Fact] = Field(default_factory=list, max_length=200)
     question: str = Field(min_length=5, max_length=300, description="the clinical question; no names, dates or identifiers")
     model_input: Optional[ClinicalInput] = Field(None, description="findings added to the query in general terms")
     top_n: int = Field(5, ge=1, le=10)
@@ -173,6 +182,7 @@ class ChartHistory(BaseModel):
     patient_id: str
     transport: Literal["mcp", "local"] = Field(description="mcp = fetched through the chart MCP server; local = read in-process")
     fictional: bool = Field(False, description="true when the records are tagged as invented demo data")
+    sex: Optional[Literal["M", "F"]] = Field(None, description="from the Patient resource's gender (male/female only)")
     items: list[ChartItem]
     warnings: list[str] = []
 
@@ -226,6 +236,8 @@ class BriefResponse(BaseModel):
 
 
 class Health(BaseModel):
+    model_selection: Literal["approved", "mock", "unavailable"] = "approved"
+    model_version: Optional[str] = None
     status: Literal["ok"] = "ok"
     model_status: Literal["ready", "pending"]
     model_source: Optional[str] = None
