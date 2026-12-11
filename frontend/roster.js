@@ -6,27 +6,7 @@
    only once its time (hours after arrival) has passed. A flag stays on a patient until
    someone opens their record. Loaded before app.js; uses helpers from chart.js and timeline.js. */
 
-const WINDOW_HOURS = 6, REPEAT_AFTER_HOURS = 3;
-
-/* Demo clock: real time plus an offset the "+30 min" button adds to. Reset demo sets it to 0. */
-const clockKey = 'better-clock-offset-v1';
-let clockOffsetMs = 0;
-try { clockOffsetMs = Number(localStorage.getItem(clockKey)) || 0; } catch {}
-const nowMs = () => Date.now() + clockOffsetMs;
-function setClockOffset(ms) { clockOffsetMs = ms; try { localStorage.setItem(clockKey, String(ms)); } catch {} }
-
-function elapsedHours(p) {
-  const t = Date.parse(p.arrivedAt || '');
-  return Number.isFinite(t) ? Math.max(0, (nowMs() - t) / 3.6e6) : null;
-}
-function minutesLabel(hours) {
-  const m = Math.max(0, Math.round(Math.abs(hours) * 60));
-  return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')} min`;
-}
-
-/* What the care team could see at h hours after arrival. */
-const visibleTroponins = (p, h) => troponinObservations(p, h ?? WINDOW_HOURS);
-const allTroponins = p => troponinObservations(p, Infinity);
+/* Clock, time since arrival and repeat-troponin timing live in case-data.js (shared with the care views). */
 const visibleAssessment = (p, h) => modelAssessments(p).filter(a => a.at <= (h ?? WINDOW_HOURS)).at(-1) || null;
 function rosterState(p, h) {
   const a = visibleAssessment(p, h);
@@ -37,6 +17,8 @@ const stateKey = s => JSON.stringify([s.tropIds, s.assessmentId, s.revision]);
 /* Called whenever a record is on screen: whatever is visible now counts as seen. */
 function markSeen(p) {
   if (!p) return;
+  const escIds = escalationsFor(loadNursing(), p.id).map(e => e.id);
+  if (escIds.some(id => !p.escalationsSeen?.includes(id))) { p.escalationsSeen = escIds; persist(); }
   const s = rosterState(p, elapsedHours(p));
   if (p.seen && stateKey(p.seen) === stateKey(s)) return;
   p.seen = {...s, at: new Date(nowMs()).toISOString()};
@@ -56,19 +38,6 @@ function rosterFlag(p, h) {
   else if (s.probability !== null && p.seen.probability === null) parts.push(`scored ${pct(s.probability)}`);
   if (!parts.length) parts.push('Chart updated');
   return {kind: 'new', text: parts.join(' · ') + ' · not yet seen'};
-}
-
-/* Repeat troponin: 3 h after the first result (0/3 h pathway). Before the chart is pulled,
-   the first sample is assumed to be at arrival and the time is marked as an estimate. */
-function repeatStatus(p, h) {
-  if (h === null) return {state: 'unknown'};
-  const vis = visibleTroponins(p, h), all = allTroponins(p);
-  if (vis.length >= 2) return {state: 'done', values: vis.map(o => o.value)};
-  if (p.extraction && !all.length) return {state: 'none'};
-  const first = vis[0] || all[0];
-  const dueAt = (first ? (first.takenAt ?? first.availableAt ?? 0) : 0) + REPEAT_AFTER_HOURS;
-  if (h >= WINDOW_HOURS) return {state: 'missed'};
-  return {state: h < dueAt ? 'due' : 'overdue', dueIn: dueAt - h, estimate: !p.extraction};
 }
 
 function windowCell(p, h) {
@@ -92,6 +61,32 @@ function rosterBadge(p, h) {
   const c = assessmentCategory(a);
   return `<span class="badge ${c === 'unassessed' ? 'neutral' : c}">${pct(a.probability)}${c === 'unassessed' ? '' : ' · ' + categoryText[c]}</span><small class="history-date">${timesAverage(a.probability, a.prevalence) || ''} average · as of ${hourLabel(a.at)}${scoreIsCurrent(p) ? '' : ' · out of date'}</small>`;
 }
+/* Vitals a nurse recorded in the nurse view (nursing store). Shown as a flag only: they never change the
+   chart or the model input. A call-level red flag is shown in red. */
+/* Inside the case: the latest nurse escalation, so opening the patient (which clears the roster flag) never hides it. */
+function nurseEscalationStrip(p) {
+  const e = escalationsFor(loadNursing(), p.id).at(-1);
+  if (!e) return '';
+  return `<section class="nurse-escalation" role="note"><b>Nurse escalation · ${escapeHtml(clock(e.at))}</b><span>${escapeHtml(e.flagText)} · ${escapeHtml(e.trigger)}</span><details><summary>Nurse’s note</summary><p>${escapeHtml(e.note)}</p></details></section>`;
+}
+function nurseFlagMarkup(p) {
+  const s = typeof nursingSummary === 'function' ? nursingSummary(p) : null;
+  if (!s) return '';
+  const tip = s.escalation ? `${s.escalation.flagText} · ${s.escalation.trigger}${s.escalation.note ? '\n' + s.escalation.note : ''}` : s.flag ? s.flag.text + ' · ' + s.flag.trigger : 'Recorded in the nurse view';
+  return `<span class="roster-flag nurse ${s.level || 'clear'}" title="${escapeHtml(tip)}"><span class="flag-dot" aria-hidden="true"></span>${escapeHtml(s.text)}</span>`;
+}
+/* A nurse escalation sent from the nurse view: a toast in any open physician tab, and the roster flag. */
+let seenEscalations = new Set((loadNursing().escalations || []).map(x => x.id));
+window.addEventListener('storage', e => {
+  if (e.key !== NURSING_KEY) return;
+  for (const x of loadNursing().escalations || []) {
+    if (seenEscalations.has(x.id)) continue;
+    seenEscalations.add(x.id);
+    const p = patients.find(q => q.id === x.patientId);
+    if (p && typeof toast === 'function') toast(`Nurse escalation · ${p.name}: ${x.flagText.replace(/:.*$/, '')} (${x.trigger})`);
+  }
+  if (typeof renderRows === 'function' && view === 'patients' && !selectedId && document.getElementById('directoryRows')) renderRows();
+});
 function flagMarkup(f) {
   return f ? `<span class="roster-flag ${f.kind}"><span class="flag-dot" aria-hidden="true"></span>${escapeHtml(f.text)}</span>` : '';
 }
@@ -183,13 +178,6 @@ function actionMarkup(p, h) {
 /* ---- Care status: where each patient is in their ED course ----
    The board suggests a status from the results it can see; anyone on the care team can set one instead.
    A status someone set stays until they change it or switch back to automatic. */
-const CARE_STATUSES = [
-  ['workup', 'Awaiting work-up', 'neutral'], ['pending', 'Pending results', 'amber'],
-  ['monitoring', 'Under monitoring', 'blue'], ['stable', 'Stable', 'green'],
-  ['consult', 'Cardiology consult', 'violet'], ['cathlab', 'Cath lab activated', 'red'],
-  ['admit', 'Admitted', 'blue'], ['discharge', 'Ready for discharge', 'green'],
-];
-const careStatusInfo = id => CARE_STATUSES.find(s => s[0] === id) || CARE_STATUSES[0];
 function autoCareStatus(p, h) {
   if (busy.has(p.id)) return {id: 'workup', why: 'Chart being pulled'};
   if (!p.extraction) return {id: 'workup', why: 'Chart not pulled yet'};

@@ -17,7 +17,7 @@ from extraction.config import REPO_ROOT, has_live_access
 from extraction.extract import extract
 from extraction.update import apply_update
 
-from backend import board, chart, context, evidence, model, tables
+from backend import board, chart, confidence, context, evidence, model, nursing, tables
 from backend import ccs_retrieval
 from backend.translate import router as translation_router
 from backend.mapping import facts_to_input
@@ -190,6 +190,18 @@ def context_brief(body: ContextRequest):
     """Cohere drafts a cited handover brief from the context package; uncited or unsupported sentences are dropped."""
     ctx = _build_context(body)
     return _cohere(lambda: context.draft_brief(ctx))
+
+
+@app.post("/confidence/rate", response_model=confidence.RateResponse)
+def confidence_rate(body: confidence.RateRequest):
+    """Cohere rates 0-100 how sure it is each drafted statement is correct. Not calibrated; never a risk of disease."""
+    return _cohere(lambda: confidence.rate(body))
+
+
+@app.post("/nursing/sbar", response_model=nursing.SbarResponse, tags=["nursing"])
+def nursing_sbar(body: nursing.SbarRequest):
+    """Cohere drafts the SBAR assessment and recommendation from cited chart items; uncited lines are dropped."""
+    return _cohere(lambda: nursing.draft_sbar(body))
 
 
 @app.post("/board/handoff", response_model=board.HandoffResponse, tags=["board"])

@@ -85,3 +85,11 @@ dialog{border:1px solid var(--line);border-radius:16px;padding:28px;width:min(49
   from { opacity: .6; transform: translateY(3px); }
   to { opacity: 1; transform: none; }
 }
+
+/* Role switcher "Physician | Nurse | Patient" (shared markup from case-data.js roleLinks) */
+.role-switch{display:inline-flex;gap:2px;padding:3px;border-radius:9px;background:#f0f3ef;border:1px solid var(--line)}
+.role-switch .role{padding:6px 13px;border-radius:6px;font-size:12px;font-weight:600;color:var(--muted);text-decoration:none;line-height:1.2}
+.role-switch a.role:hover{background:#fff;color:var(--ink)}
+.role-switch .role.on{background:#fff;color:var(--ink);box-shadow:0 1px 3px #20382022}
+.role-switch .role.off{opacity:.45;cursor:not-allowed}
+#roleSwitch{margin-left:auto;margin-right:22px}

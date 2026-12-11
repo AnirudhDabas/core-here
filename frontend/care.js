@@ -13,7 +13,13 @@ const questions = [
   'What changes should I tell you about right away?',
   'What is the next step, and when will we talk again?',
 ];
-let health, storeKey, record, lastSnapshot;
+let health, storeKey, record, lastSnapshot, records = [];
+const listMode = role==='nurse' && !caseId;
+/* Patients not yet opened in the physician workspace: identity only, arrival fixed once per tab. */
+const seedArrivals = {};
+const seedRecord = c => ({...c, revision:1, confirmed:false,
+  arrivedAt: seedArrivals[c.id] ||= new Date(nowMs()-(c.arrivedMinutesAgo ?? 60)*60000).toISOString()});
+onConfidenceChange = () => fillConfidence(root);
 let nurseTab = 'observations';
 const selected = new Set();
 let personalQuestion = '';
@@ -70,13 +76,6 @@ function patient(p) {
     <label class="personal-label" for="personalQuestion">My own question</label><textarea id="personalQuestion" rows="2" maxlength="300" placeholder="What else would you like to ask?">${esc(personalQuestion)}</textarea>
     <button id="showQuestions" disabled>Show my questions</button> <small id="questionCount"></small></section></div></div>`;
 }
-const vitalFields = [['blood_pressure','Blood pressure'],['heart_rate','Heart rate'],['respiratory_rate','Respiratory rate'],['oxygen_saturation','Oxygen saturation']];
-function vitalStrip(p) {
-  return `<section class="vitals" aria-label="Vital signs">${vitalFields.map(([field,label])=>{
-    const facts = present(p,field);
-    return `<div><h3>${label}</h3>${facts.length?facts.map(f=>`<details><summary><strong>${esc(factValue(f))}</strong><small>${esc(f.observed_time || 'Time unrecorded')}</small></summary><p>${esc(f.source_text || 'No source quote available.')}</p></details>`).join(''):'<span class="empty-value">Unrecorded</span>'}</div>`;
-  }).join('')}</section>`;
-}
 const ecgLabels = {
   ecg_st_elevation:'ST elevation', ecg_st_depression:'ST depression', ecg_t_wave_inversion:'T-wave inversion',
   ecg_q_waves:'Q waves', ecg_change_chronicity:'Prior comparison', ecg_rhythm:'Rhythm', ecg_rate:'Rate',
@@ -104,35 +103,6 @@ function observationSheet(p, rows) {
     ${rows.length?`<details><summary>Measurement sources</summary>${rows.map(o=>`<p><b>${esc(o.value)} ng/L</b> · ${esc(currentFacts(p).find(f=>f.id===o.factId)?.source_text || o.source || 'Source quote unavailable.')}</p>`).join('')}</details>`:''}</section>
     <section class="ledger ecg-record"><h2>ECG record</h2>${ecg.length?ecg.map(f=>`<details><summary>${esc(chartECG(f)[0])} <b>${esc(chartECG(f)[1])}</b></summary><p>${esc(f.source_text || 'No source quote available.')}</p></details>`).join(''):'<p>No ECG findings in this chart.</p>'}</section>`;
 }
-function handoffParts(p,rows) {
-  const conditions = ['ckd','diabetes','hypertension'].flatMap(field=>present(p,field)).map(f=>f.value || f.source_text).filter(Boolean);
-  const ecg = currentFacts(p).filter(f=>f.field==='ecg_st_elevation');
-  const states = [...new Set(ecg.map(f=>f.status))];
-  const st = states.length===1 && ['present','absent'].includes(states[0]) ? 'ST elevation documented '+states[0]+'.' : 'ST elevation status unresolved.';
-  const result = rows.length ? 'Troponin '+rows.map(o=>o.value+' ng/L ('+timing(o.takenAt)+')').join(', ')+'.' : 'No eligible timed troponin results.';
-  return [
-    ['Situation', [p.name,p.bed,p.reason].filter(Boolean).join(' · ')],
-    ['Background', conditions.length?conditions.join(' · '):'No positive history of kidney disease, diabetes or hypertension appears in the extracted findings.'],
-    ['Assessment', [result,st,withdrawalNote(p)].filter(Boolean).join(' ')],
-  ];
-}
-function handoff(p,rows) {
-  if (!p.confirmed) return '<section class="ledger"><h2>Chart confirmation pending</h2><p>The physician can confirm the extracted chart before it is used to prepare a handoff.</p></section>';
-  return `<section class="ledger handoff"><div class="section-heading"><h2>SBAR handoff</h2><small>Draft · revision ${esc(p.revision)}</small></div>
-    ${handoffParts(p,rows).map(([label,value])=>`<div class="sbar-line"><h3>${label}</h3><p>${esc(value)}</p></div>`).join('')}
-    <label for="bedside">Bedside assessment <small>(optional)</small></label><textarea id="bedside" rows="2" maxlength="1000" placeholder="Add what you observed at the bedside.">${esc(bedsideText)}</textarea>
-    <label for="request">Recommendation / request</label><textarea id="request" rows="3" maxlength="1000" placeholder="What do you need the receiving clinician to review?">${esc(requestText)}</textarea>
-    <div class="copy-row"><button id="copyHandoff" ${requestText.trim()?'':'disabled'}>Copy handoff</button><small id="copyStatus" role="status">${esc(handoffNotice || 'Local draft for verbal handoff.')}</small></div></section>`;
-}
-function nurse(p) {
-  const rows = troponinObservations(p);
-  const loaded = p.extraction || rows.length;
-  const state = p.confirmed ? 'Confirmed chart' : loaded ? 'Unconfirmed extraction' : 'Chart not loaded';
-  return `<div class="nurse-page"><header class="nurse-head"><div class="eyebrow">Bedside record</div><h1>${esc(p.name)}</h1><p>${esc(p.bed)} · ${esc(p.reason || 'Presenting concern unrecorded')}</p><div class="chart-tag">${state} · Revision ${esc(p.revision)}</div></header>
-    ${loaded || p.confirmed ? vitalStrip(p) : '<section class="ledger"><h2>Admission findings unavailable</h2><p>Open this encounter in the physician workspace to load its chart in this browser.</p></section>'}<nav class="nurse-tabs" aria-label="Nursing view">${[['observations','Observations'],['handoff','Prepare handoff']].map(([key,name])=>`<button data-tab="${key}" aria-pressed="${key===nurseTab}">${name}</button>`).join('')}</nav>
-    <div class="nurse-content">${nurseTab==='handoff'?handoff(p,rows):loaded || p.confirmed ? observationSheet(p,rows) : ''}</div></div>`;
-}
-
 function paintQuestions() {
   const count = selected.size + Number(Boolean(personalQuestion.trim()));
   document.querySelector('#questionCount').textContent = count ? count+(count===1?' question':' questions') : '';
@@ -141,16 +111,22 @@ function paintQuestions() {
 function draw() {
   const openDetails = [...root.querySelectorAll('details')].filter(d=>d.open).map(d=>d.querySelector('summary')?.textContent);
   const focused = document.activeElement;
-  const editing = focused.id==='personalQuestion' || (['request','bedside'].includes(focused.id) && record.revision===handoffRevision);
-  const position = editing ? [focused.selectionStart,focused.selectionEnd] : null;
-  root.innerHTML = role==='patient' ? patient(record) : nurse(record);
+  const editing = ['personalQuestion','escNote','voiceText'].includes(focused.id) || focused.id?.startsWith('vf-') || (['request','bedside'].includes(focused.id) && record?.revision===handoffRevision);
+  let position = null;
+  try { position = editing && focused.selectionStart !== undefined ? [focused.selectionStart,focused.selectionEnd] : null; } catch {}
+  root.innerHTML = listMode ? listPage(records) : role==='patient' ? patient(record) : nurse(record);
+  const rs = document.querySelector('#roleSwitch');
+  if (rs) rs.innerHTML = roleLinks(listMode ? null : caseId, role);
+  const cs = document.querySelector('#copilotSlot');
+  if (cs) cs.innerHTML = role==='nurse' && !listMode && record ? copilotButton() : '';
+  fillConfidence(root);
   for (const detail of root.querySelectorAll('details')) {
     detail.open = openDetails.includes(detail.querySelector('summary')?.textContent);
   }
   if (editing && document.getElementById(focused.id)) {
     const input = document.getElementById(focused.id);
     input.focus({preventScroll:true});
-    input.setSelectionRange(...position);
+    try { if (position) input.setSelectionRange(...position); } catch {}
   }
   if (role==='patient') paintQuestions();
 }
@@ -173,11 +149,17 @@ function readChart() {
     const raw = localStorage.getItem(storeKey);
     const saved = raw === null ? null : JSON.parse(raw);
     if (saved && (saved.version!==2 || !Array.isArray(saved.patients))) throw Error();
-    const stored = saved?.patients.find(item=>item.id===caseId);
-    const seed = CASES.find(item=>item.id===caseId);
-    const next = stored || (seed && {...seed,revision:1,confirmed:false});
+    records = [...(saved?.patients || []), ...CASES.filter(c=>!saved?.patients.some(x=>x.id===c.id)).map(seedRecord)];
+    if (listMode) {
+      const signature = JSON.stringify([storeKey,records,localStorage.getItem(NURSING_KEY),clockOffsetMs]);
+      if (lastSnapshot===signature) return;
+      nstore = loadNursing();
+      lastSnapshot = signature;
+      return draw();
+    }
+    const next = records.find(item=>item.id===caseId);
     if (!next) return unavailable('Open this encounter from its physician workspace in the same browser.');
-    const signature = JSON.stringify([storeKey,next,health.model_version,health.model_status]);
+    const signature = JSON.stringify([storeKey,next,health.model_version,health.model_status,localStorage.getItem(NURSING_KEY),clockOffsetMs]);
     if (lastSnapshot===signature) return;
     if (record && (record.revision!==next.revision || (record.confirmed && !next.confirmed))) {
       handoffNotice = requestText || bedsideText ? 'The chart changed. The previous draft was cleared. Review this revision before copying.' : '';
@@ -185,6 +167,7 @@ function readChart() {
       announce(role==='patient' ? 'Your test summary has been updated.' : handoffNotice || 'The chart revision has changed.');
     }
     record = next;
+    nstore = loadNursing();
     lastSnapshot = signature;
     draw();
   } catch { unavailable('The saved encounter could not be read in this browser.'); }
@@ -216,6 +199,9 @@ async function connect() {
   }
 }
 root.addEventListener('input',event=>{
+  if (event.target.closest('#vitalsForm') && event.target.name) { vitalsDraft[event.target.name] = event.target.value; return; }
+  if (event.target.id==='escNote' && escalating) { escalating.note = event.target.value; return; }
+  if (event.target.id==='voiceText') { voice.typed = event.target.value; return; }
   if (event.target.id==='personalQuestion') {
     personalQuestion = event.target.value;
     paintQuestions();
@@ -230,6 +216,23 @@ root.addEventListener('input',event=>{
   }
 });
 root.addEventListener('change',event=>{
+  if (event.target.closest('#vitalsForm') && event.target.name) { vitalsDraft[event.target.name] = event.target.value; return; }
+  if (event.target.matches('[data-voice-keep]') && voice.state==='pending') {
+    const pd = voice.pending, items = [...pd.vitalItems, ...pd.observations];
+    items[Number(event.target.dataset.voiceKeep)].keep = event.target.checked;
+    return;
+  }
+  if (event.target.matches('[data-assign]')) {
+    nstore = loadNursing();
+    const ids = new Set(Array.isArray(nstore.assignment) ? nstore.assignment : records.map(r=>r.id));
+    if (event.target.checked) ids.add(event.target.dataset.assign); else ids.delete(event.target.dataset.assign);
+    nstore.assignment = [...ids];
+    saveNursing(nstore);
+    lastSnapshot = null;
+    readChart();
+    root.querySelector('details.assign').open = true;
+    return;
+  }
   if (!event.target.matches('[data-question]')) return;
   const i = Number(event.target.value);
   if (event.target.checked) selected.add(i); else selected.delete(i);
@@ -251,13 +254,41 @@ root.addEventListener('click',async event=>{
     dialog.querySelector('ol').innerHTML = list.map(q=>'<li>'+esc(q)+'</li>').join('');
     dialog.showModal();
   }
+  if (button.dataset.escalate !== undefined && record) {
+    const i = Number(button.dataset.escalate), f = redFlags(record, nstore)[i];
+    if (!f) return;
+    escalating = {flagIndex: i, note: escalationText(record, f)};
+    draw(); root.querySelector('#escNote')?.focus(); return;
+  }
+  if (button.id==='cancelEscalate') { escalating = null; draw(); return; }
+  if (button.dataset.acvpu && record) { recordAcvpu(record, button.dataset.acvpu); return; }
+  if (button.id==='closeCopilot') { copilotOpen = false; draw(); document.querySelector('#openNurseCopilot')?.focus(); return; }
+  if (button.dataset.prompt) {
+    const box = root.querySelector('#voiceText');
+    voice.typed = [box?.value.trim(), button.dataset.prompt].filter(Boolean).join(', ');
+    if (box) { box.value = voice.typed; box.focus(); }
+    return;
+  }
+  if (button.id==='voiceMic' && record) { void voiceMic(record); return; }
+  if (button.id==='voiceRead' && record) { void voiceRead(record, root.querySelector('#voiceText')?.value); return; }
+  if (button.id==='voiceConfirm' && record) { voiceConfirm(record); return; }
+  if (button.id==='voiceDiscard') { voice = {state: 'idle'}; draw(); announce('Discarded. Nothing was saved.'); return; }
+  if (button.id==='openVitals') { vitalsOpen = true; vitalsError = ''; draw(); root.querySelector('#vf-rr')?.focus(); return; }
+  if (button.id==='cancelVitals') { vitalsOpen = false; vitalsError = ''; vitalsDraft = {}; draw(); root.querySelector('#openVitals')?.focus(); return; }
+  if (button.id==='draftSbar' && record) { void draftSbar(record); return; }
+  if (button.id==='useRequest' && aiDraft?.result) {
+    requestText = aiDraft.result.recommendation.map(l=>l.text).join(' ');
+    handoffRevision = record.revision;
+    handoffNotice = '';
+    draw();
+    root.querySelector('#request')?.focus();
+    return;
+  }
   if (button.id==='copyHandoff') {
     readChart();
     if (!record?.confirmed || handoffRevision!==record.revision || !requestText.trim() || !button.isConnected) return;
-    const lines = handoffParts(record,troponinObservations(record)).map(([label,text])=>label+' — '+text);
-    if (bedsideText.trim()) lines.push('Nurse bedside assessment — '+bedsideText.trim());
     const revision = record.revision;
-    const text = ['SBAR draft · chart revision '+revision,...lines,'Recommendation / request — '+requestText.trim()].join('\n');
+    const text = handoffText(record);
     const status = document.querySelector('#copyStatus');
     try {
       await navigator.clipboard.writeText(text);
@@ -265,14 +296,37 @@ root.addEventListener('click',async event=>{
     } catch { if (status.isConnected) status.textContent = 'Clipboard unavailable. Select the draft text to copy manually.'; }
   }
 });
-if (['nurse','patient'].includes(role) && caseId) {
+if ((['nurse','patient'].includes(role) && caseId) || listMode) {
   document.body.classList.add(role);
   const name = role==='patient'?'Patient view':'Nursing workspace';
   document.title = 'Dil · '+name;
   document.querySelector('#roleName').textContent = name;
-  window.addEventListener('storage',e=>{ if (!e.key || e.key===storeKey) readChart(); });
+  window.addEventListener('storage',e=>{
+    if (e.key===clockKey) clockOffsetMs = Number(e.newValue) || 0;
+    if (!e.key || [storeKey,NURSING_KEY,clockKey].includes(e.key)) readChart();
+  });
+  /* Times and "due in" countdowns move on their own. */
+  setInterval(()=>{ if (!document.hidden && health && storeKey) { lastSnapshot = null; readChart(); } }, 30000);
   document.addEventListener('visibilitychange',()=>{ if (!document.hidden) void connect(); });
   void connect();
 } else {
-  root.innerHTML = '<section class="unavailable"><h1>Choose a care view</h1><p>Open a patient chart and choose Patient view or Nurse view from the workspace menu.</p><a href="./">Open physician workspace</a></section>';
+  root.innerHTML = '<section class="unavailable"><h1>Choose a care view</h1><p>Open a patient chart and switch to Nurse or Patient in the top bar.</p><a href="./">Open physician workspace</a></section>';
 }
+
+/* The Copilot button lives in the top bar, outside #root. */
+document.querySelector('#copilotSlot')?.addEventListener('click',event=>{
+  if (!event.target.closest('#openNurseCopilot') || !record) return;
+  copilotOpen = !copilotOpen;
+  draw();
+  if (copilotOpen) { const panel = root.querySelector('#nurseCopilot'); panel?.scrollIntoView({block:'nearest'}); root.querySelector('#voiceText')?.focus({preventScroll:true}); }
+});
+root.addEventListener('keydown',event=>{
+  if (event.key==='Escape' && copilotOpen && event.target.closest('#nurseCopilot')) { copilotOpen = false; draw(); document.querySelector('#openNurseCopilot')?.focus(); return; }
+  if (event.target.id==='voiceText' && event.key==='Enter' && !event.shiftKey && record) { event.preventDefault(); void voiceRead(record, event.target.value); }
+});
+root.addEventListener('submit',event=>{
+  if (event.target.id==='escalateForm' && record) { event.preventDefault(); sendEscalation(record); return; }
+  if (event.target.id!=='vitalsForm' || !record) return;
+  event.preventDefault();
+  saveVitals(record, event.target);
+});
