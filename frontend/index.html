@@ -361,6 +361,7 @@
   .logo .mark{width:30px;height:30px;flex:none}
   .wm{font-size:21px;font-weight:800;letter-spacing:-.6px;color:var(--ink);line-height:1}
   .wm b{color:#B42318;font-weight:800;letter-spacing:-.3px}
+  .p-meta{font-size:15px;color:var(--muted);margin:-8px 0 16px}
   [hidden]{display:none!important}
 </style>
 </head>
@@ -421,7 +422,6 @@
     <svg class="mark" viewBox="0 0 32 32" aria-hidden="true"><rect x="1" y="1" width="30" height="30" rx="8" fill="#0B6E79"/><path d="M4 18h5l2-3 2.3 6.5L16.5 9l2.4 9.5L21 16l2.5 3.5L28 11" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
     <span class="wm">bett<b>ER</b></span>
   </div>
-  <span class="demo" title="All patient data on this screen is synthetic">Synthetic demo patient · illustrative values</span>
   <div class="seg" role="group" aria-label="Choose view">
     <button id="vPhys" aria-pressed="true"><span class="i" data-i="steth"></span>Physician</button>
     <button id="vPat" aria-pressed="false"><span class="i" data-i="user"></span>Patient</button>
@@ -434,7 +434,7 @@
   <section class="banner" aria-label="Patient">
     <div class="avatar" aria-hidden="true">RS</div>
     <div class="bn-main">
-      <div class="bn-name"><h1>Shah, R.</h1><span class="kv">64 y · Male · MRN <b>DEMO-0412</b></span></div>
+      <div class="bn-name"><h1>Shah, R.</h1><span class="kv">64 y · Male · MRN <b>0412-8836</b></span></div>
       <div class="bn-chips">
         <span class="chip2"><span class="i" data-i="bed"></span>ED · Bed 12</span>
         <span class="chip2"><span class="i" data-i="clock"></span>Arrived 3 h 10 min ago</span>
@@ -482,7 +482,7 @@
               <span class="tick" style="left:40%">rule-in 40%</span>
             </div>
             <div class="scale-legend"><span>0%</span><span>100%</span></div>
-            <div class="meta">Uses data from the first 6 h after presentation. Logistic model on GEMINI-Vital (synthetic). Validation AUROC <b>—</b> · Brier <b>—</b>. Thresholds set on validation: rule-out keeps ≥98% sensitivity, rule-in ≥95% specificity.</div>
+            <div class="meta">Uses data from the first 6 h after presentation. Logistic model trained on GEMINI-Vital. Validation AUROC <b>—</b> · Brier <b>—</b>. Thresholds set on validation: rule-out keeps ≥98% sensitivity, rule-in ≥95% specificity.</div>
           </section>
 
           <section class="card" aria-labelledby="drvH">
@@ -580,14 +580,14 @@
         <span><span class="tag model" title="Used by the prediction model"><span class="i" data-i="chip"></span>Model input</span> = used by the prediction model</span>
         <span><span class="tag ctx" title="Shown for context and guideline checks; not a model input"><span class="i" data-i="book"></span>Context</span> = shown for context and guideline checks</span>
         <span><span class="fl h">H</span> <span class="fl l">L</span> outside reference range</span>
-        <span>* troponin cut-off is assay-specific; reference ranges shown are illustrative</span>
+        <span>* troponin cut-off is assay-specific</span>
       </div>
       <div class="grid">
         <div>
           <section class="card">
             <h2><span class="hi"><span class="i" data-i="user"></span></span>Patient</h2>
             <dl class="kvrow">
-              <dt>Name</dt><dd>Shah, R. (synthetic)</dd>
+              <dt>Name</dt><dd>Shah, R.</dd>
               <dt>Age / sex</dt><dd>64 · Male <span class="tag model" title="Used by the prediction model"><span class="i" data-i="chip"></span>Model input</span></dd>
               <dt>Presented</dt><dd>Shortness of breath, diaphoresis · 3 h ago</dd>
               <dt>Location</dt><dd>ED · Bed 12</dd>
@@ -719,7 +719,7 @@ He <mark class="neg">denies fever, cough, orthopnea, leg swelling</mark>, or rec
 <div id="patient" hidden>
   <main class="patient">
     <div class="p-head">
-      <h1 id="pTitle">Your heart check</h1>
+      <h1 id="pTitle">Your care summary</h1>
       <label class="kv" style="font-size:16px"><span class="i" data-i="globe"></span>Language
         <select id="lang" aria-label="Language">
           <option value="en">English</option>
@@ -732,74 +732,75 @@ He <mark class="neg">denies fever, cough, orthopnea, leg swelling</mark>, or rec
         <button id="atHome" aria-pressed="false"><span class="i" data-i="home"></span>At home</button>
       </div>
     </div>
-    <p id="langNote" style="display:none;font-size:15px;color:var(--muted);margin-top:-6px">Translated automatically. Ask your nurse if anything is unclear.</p>
+    <p class="p-meta">Updated 3 h 10 min after arrival · from your chart, shared with your care team</p>
+    <p id="langNote" style="display:none;font-size:15px;color:var(--muted);margin-top:-6px">Translated automatically. Your care team can go over anything that reads differently.</p>
 
     <div class="alert" id="alert" role="alert">
-      <strong><span class="i" data-i="alert"></span><span id="alertTitle">Press your call button now</span></strong>
-      <span id="alertBody">Tell your nurse about this right away. Don't wait for an answer here.</span>
+      <strong><span class="i" data-i="alert"></span><span id="alertTitle">Use your call button now</span></strong>
+      <span id="alertBody">Tell your nurse about this right away rather than waiting for a reply here.</span>
     </div>
 
     <section class="card p-hero">
       <h2><span class="hi"><span class="i" data-i="info"></span></span>What's happening</h2>
-      <p class="p-lede" style="margin:0">Your care team is checking whether your heart is getting enough blood. Some of your tests show signs that your heart is under strain, so they are watching you closely and doing more tests.</p>
+      <p class="p-lede" style="margin:0">Your team is checking whether this could be a heart attack. You came in with shortness of breath and sweating but no chest pain. Your blood tests and ECG show changes that need a closer look, so you're being monitored and more tests are underway.</p>
     </section>
 
     <section class="card">
-      <h2><span class="hi"><span class="i" data-i="heart"></span></span>Why your team is paying close attention</h2>
+      <h2><span class="hi"><span class="i" data-i="flask"></span></span>Your key results</h2>
       <ul class="p-list">
-        <li><span class="ico" aria-hidden="true"><span class="i" data-i="flask"></span></span><div>A heart blood test went up between two checks.<small>This test measures <span class="term" title="Troponin: a protein released when heart muscle is stressed or hurt">troponin</span>. A rising number can mean the heart is stressed.</small></div></li>
-        <li><span class="ico" aria-hidden="true"><span class="i" data-i="wave"></span></span><div>Your heart tracing showed some changes.<small>The <span class="term" title="ECG: a painless recording of your heart's electrical signals">ECG</span> has patterns your doctors want to look at more closely.</small></div></li>
-        <li><span class="ico" aria-hidden="true"><span class="i" data-i="drop"></span></span><div>Diabetes can hide the usual warning signs.<small>Many people with diabetes have no chest pain during a heart problem. Shortness of breath and sweating can be the main signs.</small></div></li>
+        <li><span class="ico" aria-hidden="true"><span class="i" data-i="drop"></span></span><div>Troponin rose from 185 to 342 ng/L over 3 hours<small>Troponin is a protein released when heart muscle is under strain or damaged. The usual upper limit is around 26 ng/L. A rise between two measurements is one of the main things doctors look for.</small></div></li>
+        <li><span class="ico" aria-hidden="true"><span class="i" data-i="wave"></span></span><div>Your ECG shows T-wave inversions and Q waves<small>These patterns can point to reduced blood flow to the heart, now or in the past. There's no earlier ECG to compare with, so it will be repeated.</small></div></li>
+        <li><span class="ico" aria-hidden="true"><span class="i" data-i="drop"></span></span><div>Diabetes can change how heart problems feel<small>Chest pain is the most common symptom, but people with diabetes often have other ones instead, such as shortness of breath, sweating, nausea or fatigue.</small></div></li>
+        <li><span class="ico" aria-hidden="true"><span class="i" data-i="flask"></span></span><div>Kidney function: eGFR 34<small>Lower than typical. Your team takes this into account when choosing tests that use contrast dye and when dosing medications.</small></div></li>
       </ul>
     </section>
 
     <section class="card">
       <h2><span class="hi"><span class="i" data-i="route"></span></span>What happens next</h2>
       <ul class="p-list">
-        <li><span class="ico" aria-hidden="true"><span class="i" data-i="flask"></span></span><div>More blood tests and another heart tracing</div></li>
-        <li><span class="ico" aria-hidden="true"><span class="i" data-i="doc"></span></span><div>A heart specialist may come to see you</div></li>
-        <li><span class="ico" aria-hidden="true"><span class="i" data-i="echo"></span></span><div>An ultrasound of your heart</div></li>
+        <li><span class="ico" aria-hidden="true"><span class="i" data-i="flask"></span></span><div>Repeat blood tests and ECG<small>To see how your troponin and ECG change over time.</small></div></li>
+        <li><span class="ico" aria-hidden="true"><span class="i" data-i="doc"></span></span><div>A cardiologist may see you<small>Heart specialists review results like yours and recommend next steps.</small></div></li>
+        <li><span class="ico" aria-hidden="true"><span class="i" data-i="echo"></span></span><div>Echocardiogram<small>An ultrasound that shows how your heart muscle and valves are working.</small></div></li>
+        <li><span class="ico" aria-hidden="true"><span class="i" data-i="pill"></span></span><div>A review of your medications<small>Your team will check whether any of your current medications should change.</small></div></li>
       </ul>
-      <p style="margin-bottom:0;font-size:16px;color:var(--muted)">Your team will explain each step. You can always ask them to slow down.</p>
     </section>
 
     <section class="card">
-      <h2><span class="hi"><span class="i" data-i="help"></span></span>Ask a question</h2>
+      <h2><span class="hi"><span class="i" data-i="help"></span></span>Questions</h2>
       <div class="chips">
         <button class="chip" data-pq="What is troponin?">What is troponin?</button>
         <button class="chip" data-pq="Why didn't I have chest pain?">Why no chest pain?</button>
-        <button class="chip" data-pq="What should I ask my doctor?">What should I ask my doctor?</button>
+        <button class="chip" data-pq="What does my ECG show?">What does my ECG show?</button>
+        <button class="chip" data-pq="What should I ask my doctor?">Questions for my doctor</button>
       </div>
       <div class="chat" id="pChat" aria-live="polite"></div>
       <div class="composer">
-        <input id="pIn" placeholder="Type your question" aria-label="Your question">
+        <input id="pIn" placeholder="Ask about your results or care" aria-label="Your question">
         <button class="btn primary" id="pSend" style="min-height:52px"><span class="i" data-i="send"></span>Send</button>
       </div>
     </section>
 
     <section class="card">
-      <h2><span class="hi"><span class="i" data-i="msg"></span></span>Tell your care team how you feel</h2>
-      <p style="margin-top:0;font-size:16px;color:var(--muted)">Your doctor will see this before your next visit.</p>
+      <h2><span class="hi"><span class="i" data-i="msg"></span></span>Update your care team</h2>
+      <p style="margin-top:0;font-size:16px;color:var(--muted)">Changes in how you feel, new symptoms or questions. This goes into your chart for your team.</p>
       <div class="composer">
-        <textarea id="upd" rows="2" placeholder="For example: I feel more tired when I walk" aria-label="How are you feeling?"></textarea>
-        <button class="mic" id="mic" aria-label="Speak instead of typing" title="Speak instead of typing">
-          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3" stroke="currentColor" stroke-width="2"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
-        </button>
+        <textarea id="upd" rows="2" placeholder="e.g. Breathing is easier, but I'm still very tired" aria-label="Update for your care team"></textarea>
+        <button class="mic" id="mic" aria-label="Dictate instead of typing" title="Dictate instead of typing"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3" stroke="currentColor" stroke-width="2"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>
       </div>
       <button class="btn primary" id="updSend" style="margin-top:10px;min-height:52px;width:100%"><span class="i" data-i="send"></span>Send to my care team</button>
-      <div class="saved" id="saved">Saved. Your care team will see this.</div>
+      <div class="saved" id="saved">Added to your chart.</div>
     </section>
 
     <section class="card res">
-      <h2><span class="hi"><span class="i" data-i="bulb"></span></span>Things you can do</h2>
+      <h2><span class="hi"><span class="i" data-i="bulb"></span></span>While you're here</h2>
       <ul class="p-list">
-        <li><span class="ico" aria-hidden="true"><span class="i" data-i="bell"></span></span><div>Tell your nurse right away if you feel worse<small>For example: chest pressure, harder to breathe, or feeling faint.</small></div></li>
-        <li><span class="ico" aria-hidden="true"><span class="i" data-i="moon"></span></span><div>Keep using your CPAP when you sleep</div></li>
-        <li><span class="ico" aria-hidden="true"><span class="i" data-i="book"></span></span><div>Learn more when you're ready<small><a href="https://www.heartandstroke.ca" target="_blank" rel="noopener">Heart &amp; Stroke Foundation</a></small></div></li>
+        <li><span class="ico" aria-hidden="true"><span class="i" data-i="bell"></span></span><div>Tell your nurse right away if anything changes<small>Chest pressure or pain, more trouble breathing, or feeling faint.</small></div></li>
+        <li><span class="ico" aria-hidden="true"><span class="i" data-i="moon"></span></span><div>Use your CPAP when you sleep<small>Untreated sleep apnea puts extra strain on the heart.</small></div></li>
+        <li><span class="ico" aria-hidden="true"><span class="i" data-i="book"></span></span><div>More information<small><a href="https://www.heartandstroke.ca" target="_blank" rel="noopener">Heart &amp; Stroke Foundation</a></small></div></li>
       </ul>
     </section>
 
-    <p class="p-foot">This app helps you understand your care. It does not replace your doctors and nurses.</p>
+    <p class="p-foot">This summary is drawn from your chart. Your doctors and nurses make the decisions about your care.</p>
   </main>
 </div>
 
@@ -967,26 +968,27 @@ He <mark class="neg">denies fever, cough, orthopnea, leg swelling</mark>, or rec
   };
 
   // ---- patient view ----
-  const titles = { en:"Your heart check", hi:"आपके दिल की जाँच", gu:"તમારા હૃદયની તપાસ" };
+  const titles = { en:"Your care summary", hi:"आपकी देखभाल का सारांश", gu:"તમારી સંભાળનો સારાંશ" };
   $("#lang").onchange = e => { $("#pTitle").textContent = titles[e.target.value]; $("#langNote").style.display = e.target.value==="en" ? "none" : "block"; document.documentElement.lang = e.target.value; };
 
   let atHome=false;
   function setPlace(home){
     atHome=home; $("#inHosp").setAttribute("aria-pressed", !home); $("#atHome").setAttribute("aria-pressed", home);
-    $("#alertTitle").textContent = home ? "Call 911 now" : "Press your call button now";
-    $("#alertBody").textContent = home ? "These can be signs of a heart attack. Call 911 or have someone call for you. Don't drive yourself." : "Tell your nurse about this right away. Don't wait for an answer here.";
+    $("#alertTitle").textContent = home ? "Call 911 now" : "Use your call button now";
+    $("#alertBody").textContent = home ? "These can be signs of a heart attack. Call 911 or have someone call for you, and don't drive yourself." : "Tell your nurse about this right away rather than waiting for a reply here.";
   }
   $("#inHosp").onclick=()=>setPlace(false); $("#atHome").onclick=()=>setPlace(true);
 
   const pAnswers = {
-    "What is troponin?":"Troponin is a protein in your heart muscle. When the heart is stressed or hurt, some of it gets into your blood. Your doctors check it more than once to see if it is going up.",
-    "Why didn't I have chest pain?":"Many people, especially people with diabetes, don't feel chest pain during a heart problem. Shortness of breath, sweating, feeling sick, or being very tired can be the main signs.",
-    "What should I ask my doctor?":"You could ask: What do my test results mean? What tests are next and why? Should I change any of my medicines? What signs should make me get help right away?"
+    "What is troponin?":"Troponin is a protein inside heart muscle cells. When heart muscle is under strain or injured, some of it enters the blood. Yours went from 185 to 342 ng/L over 3 hours; the usual upper limit is around 26 ng/L. Doctors look at both the level and how quickly it changes.",
+    "Why didn't I have chest pain?":"Chest pain is the most common heart attack symptom, but it isn't always present. People with diabetes are more likely to have other symptoms instead, such as shortness of breath, sweating, nausea or fatigue, which matches what you had.",
+    "What does my ECG show?":"Your ECG shows T-wave inversions and Q waves, without ST elevation. These patterns can reflect reduced blood flow to part of the heart, either recent or older. Because there's no earlier ECG to compare with, your team will repeat it and read it alongside your blood tests.",
+    "What should I ask my doctor?":"Questions people often find useful: What do my troponin and ECG results mean in my case? Which tests are next, and how will they change the plan? Do any of my medications need to change, given my kidney function? What should I watch for once I'm home?"
   };
   function pAsk(q){
     const c=$("#pChat");
     c.insertAdjacentHTML("beforeend", `<div class="msg me">${q}</div>`);
-    const a = pAnswers[q] || "That's a good question for your care team. I've added it to your list so you remember to ask.";
+    const a = pAnswers[q] || "Your chart doesn't have enough information for me to answer that well. I've added it to your questions for your care team.";
     c.insertAdjacentHTML("beforeend", `<div class="msg ai">${a}<span class="src">${ic("book")} Heart &amp; Stroke Foundation · your chart</span></div>`);
   }
   $$("[data-pq]").forEach(b=>b.onclick=()=>pAsk(b.dataset.pq));
