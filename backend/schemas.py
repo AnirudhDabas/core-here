@@ -92,6 +92,7 @@ class PredictResponse(BaseModel):
 
 class ExtractRequest(BaseModel):
     note_text: str
+    encounter_id: Optional[str] = Field(None, description="if the coded tables hold this encounter, their values replace the note's")
 
 
 class ExtractResponse(BaseModel):
@@ -103,6 +104,7 @@ class ExtractResponse(BaseModel):
 class UpdateRequest(BaseModel):
     facts: list[Fact]
     new_note: str
+    encounter_id: Optional[str] = None
 
 
 class UpdateResponse(BaseModel):

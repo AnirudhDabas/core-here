@@ -119,7 +119,7 @@ async function pullChart(p) {
       catch (e) { p.history = null; p.historyError = e.message; }
     }
     step('Extracting facts from the note with Cohere…');
-    const d = await api('/extract', {note_text: p.noteText});
+    const d = await api('/extract', {note_text: p.noteText, encounter_id: p.id});
     applyExtraction(p, d.extraction, d.model_input, d.mapping_notes);
     toast(`${d.extraction.facts.length} facts extracted and quote-checked. Review them, then confirm the chart.`);
   } catch (e) {
@@ -141,7 +141,7 @@ async function updateChartFromNote(p, noteText) {
   if (!p.extraction) return;
   busy.set(p.id, 'Updating the chart from the new note…'); render();
   try {
-    const d = await api('/update', {facts: p.extraction.facts, new_note: noteText});
+    const d = await api('/update', {facts: p.extraction.facts, new_note: noteText, encounter_id: p.id});
     p.lastUpdate = {added: d.update.added, changed: d.update.changed, at: new Date().toISOString()};
     applyExtraction(p, {facts: d.update.facts}, d.model_input, d.mapping_notes);
     toast(`Chart updated: ${d.update.added.length} added, ${d.update.changed.length} changed. Confirm the chart to rescore.`);
@@ -216,10 +216,11 @@ function noteSources(p) {
 }
 function sourceMarkup(p) {
   const fact = factsOf(p).find(f => f.id === chartSelection.get(p.id));
-  return noteSources(p).map(src => {
+  const sources = noteSources(p);
+  return sources.map(src => {
     const i = fact ? src.text.indexOf(fact.source_text) : -1;
     const body = i < 0 ? escapeHtml(src.text) : escapeHtml(src.text.slice(0, i)) + '<mark id="sourceMark">' + escapeHtml(fact.source_text) + '</mark>' + escapeHtml(src.text.slice(i + fact.source_text.length));
-    return `<p class="section-label">${escapeHtml(src.title.toUpperCase())}</p><div class="source-text">${body || '<span class="muted">No note text.</span>'}</div>`;
+    return `${sources.length > 1 ? `<p class="section-label">${escapeHtml(src.title.toUpperCase())}</p>` : ''}<div class="source-text">${body || '<span class="muted">No note text.</span>'}</div>`;
   }).join('');
 }
 function historyMarkup(p) {

@@ -15,7 +15,7 @@ from extraction.config import REPO_ROOT, has_live_access
 from extraction.extract import extract
 from extraction.update import apply_update
 
-from backend import chart, context, evidence, model
+from backend import chart, context, evidence, model, tables
 from backend.mapping import facts_to_input
 from backend.voice import _origin as voice_origin, router as voice_router
 from backend.voice_prediction import predict_snapshot
@@ -70,14 +70,16 @@ def predict(body: ClinicalInput):
 def extract_note(body: ExtractRequest):
     result = _cohere(lambda: extract(body.note_text))
     model_input, notes = facts_to_input(result.facts, body.note_text)
-    return ExtractResponse(extraction=result, model_input=model_input, mapping_notes=notes)
+    model_input, table_notes = tables.merge(model_input, body.encounter_id)
+    return ExtractResponse(extraction=result, model_input=model_input, mapping_notes=table_notes + notes)
 
 
 @app.post("/update", response_model=UpdateResponse)
 def update_facts(body: UpdateRequest):
     result = _cohere(lambda: apply_update(body.facts, body.new_note))
     model_input, notes = facts_to_input(result.facts)
-    return UpdateResponse(update=result, model_input=model_input, mapping_notes=notes)
+    model_input, table_notes = tables.merge(model_input, body.encounter_id)
+    return UpdateResponse(update=result, model_input=model_input, mapping_notes=table_notes + notes)
 
 
 @app.post("/evidence/search", response_model=EvidenceResponse)
