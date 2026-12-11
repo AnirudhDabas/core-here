@@ -52,6 +52,29 @@ def _cohere(call):
         raise HTTPException(502, f"External call failed: {type(exc).__name__}: {exc}")
 
 
+def _from_records(x: ClinicalInput, notes: list[str], encounter_id, patient_id):
+    """Inputs that the patient's records hold are taken from there, not from the note: the coded encounter tables
+    first, then sex from the chart's Patient resource. Returns (input, notes, {field: source}) for the review screen."""
+    sources: dict[str, str] = {}
+    x, table_notes = tables.merge(x, encounter_id)
+    if table_notes:
+        sources = {k: "coded encounter tables" for k in ("age", "sex", "comorbidities", "troponin", "ecg", "respiratory_rate")}
+    record_notes = []
+    if patient_id and "sex" not in sources:
+        try:
+            chart_sex = chart.history(patient_id).sex
+        except Exception:  # sex then stays as read from the note; the chart panel reports the failure
+            chart_sex = None
+        if chart_sex:
+            if x.sex and x.sex != chart_sex:
+                record_notes.append(f"sex in the note ({x.sex}) differs from the patient record ({chart_sex}); the patient record was used")
+            x = x.model_copy(update={"sex": chart_sex})
+            sources["sex"] = "patient record (FHIR Patient.gender)"
+    found = {"age": x.age, "sex": x.sex, "respiratory rate": x.resp_rate_first}  # the mapper's "will impute" warnings no longer apply
+    notes = [n for n in notes if not any(v is not None and n.startswith(f"{label} not found") for label, v in found.items())]
+    return x, table_notes + record_notes + notes, sources
+
+
 @app.get("/health", response_model=Health)
 def health():
     artifact, source = current_model()
@@ -70,16 +93,16 @@ def predict(body: ClinicalInput):
 def extract_note(body: ExtractRequest):
     result = _cohere(lambda: extract(body.note_text))
     model_input, notes = facts_to_input(result.facts, body.note_text)
-    model_input, table_notes = tables.merge(model_input, body.encounter_id)
-    return ExtractResponse(extraction=result, model_input=model_input, mapping_notes=table_notes + notes)
+    model_input, notes, sources = _from_records(model_input, notes, body.encounter_id, body.patient_id)
+    return ExtractResponse(extraction=result, model_input=model_input, mapping_notes=notes, input_sources=sources)
 
 
 @app.post("/update", response_model=UpdateResponse)
 def update_facts(body: UpdateRequest):
     result = _cohere(lambda: apply_update(body.facts, body.new_note))
     model_input, notes = facts_to_input(result.facts)
-    model_input, table_notes = tables.merge(model_input, body.encounter_id)
-    return UpdateResponse(update=result, model_input=model_input, mapping_notes=table_notes + notes)
+    model_input, notes, sources = _from_records(model_input, notes, body.encounter_id, body.patient_id)
+    return UpdateResponse(update=result, model_input=model_input, mapping_notes=notes, input_sources=sources)
 
 
 @app.post("/evidence/search", response_model=EvidenceResponse)

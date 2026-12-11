@@ -33,9 +33,21 @@ The six-hour model given early data:
 - **A few ECGs are time-stamped at or before arrival (0.2%)**, which let ECG columns into the v1 arrival model.
 - **At arrival the features cut in section 2 help:** AUROC +0.011 (0.003 to 0.018) with dyspnea, exertional onset, diabetes and dyslipidemia restored.
 
-## v2 design (in the notebook, not yet run in Health Data Nexus)
+## v2 design and results
 
-Four stages: arrival (0 h), ECG and vitals (1.5 h), first troponin (3 h), six hours. The arrival model has no test columns and uses the restored features. Mr. Shah is scored with no tests, then ECG only, then one troponin of 185 ng/L, then the full record.
+Four stages: arrival (0 h), ECG and vitals (1.5 h), first troponin (3 h), six hours. The arrival model has no test columns and uses the restored features. Mr. Shah is scored with no tests, then ECG only, then one troponin of 185 ng/L, then the full record. Out-of-fold on the same 12,000 encounters.
+
+| Stage | Features | AUROC (95% interval) | Brier | Share of MI in top 10% of scores | Mr. Shah | Six-hour model given the same data: mean predicted (observed 5.3%) / Mr. Shah |
+|---|---|---|---|---|---|---|
+| Arrival | 15 | 0.737 (0.717 to 0.755) | 0.0481 | 31% | 0.357 | 1.2% / 0.038 |
+| ECG and vitals, 1.5 h | 18 | 0.806 (0.788 to 0.824) | 0.0436 | 46% | 0.380 | 3.4% / 0.201 |
+| First troponin, 3 h | 20 | 0.853 (0.838 to 0.866) | 0.0415 | 52% | 0.556 | 4.7% / 0.474 |
+| Six hours | 20 | 0.871 (0.857 to 0.883) | 0.0400 | 55% | 0.616 | (same model) |
+
+- Every step is a real gain: AUROC +0.070, +0.046 and +0.018, all intervals above zero.
+- Mr. Shah now rises at every stage: 36%, 38%, 56%, 62%. With the six-hour model used early he would read 4%, 20%, 47%, 62%.
+- The staged models matter most early. By 3 h the six-hour model is nearly calibrated (4.7% against 5.3%) and ranks as well; at arrival it is four times too low.
+- The six-hour model was fit on these same rows, so its ranking in the right-hand comparison is slightly flattered. Its calibration gap is the finding.
 
 ## Limits
 

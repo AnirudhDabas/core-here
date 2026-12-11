@@ -119,7 +119,8 @@ async function pullChart(p) {
       catch (e) { p.history = null; p.historyError = e.message; }
     }
     step('Extracting facts from the note with Cohere…');
-    const d = await api('/extract', {note_text: p.noteText, encounter_id: p.id});
+    const d = await api('/extract', {note_text: p.noteText, encounter_id: p.id, patient_id: p.fhirId || null});
+    p.inputSources = d.input_sources || {};
     applyExtraction(p, d.extraction, d.model_input, d.mapping_notes);
     toast(`${d.extraction.facts.length} facts extracted and quote-checked. Review them, then confirm the chart.`);
   } catch (e) {
@@ -141,7 +142,7 @@ async function updateChartFromNote(p, noteText) {
   if (!p.extraction) return;
   busy.set(p.id, 'Updating the chart from the new note…'); render();
   try {
-    const d = await api('/update', {facts: p.extraction.facts, new_note: noteText, encounter_id: p.id});
+    const d = await api('/update', {facts: p.extraction.facts, new_note: noteText, encounter_id: p.id, patient_id: p.fhirId || null});
     p.lastUpdate = {added: d.update.added, changed: d.update.changed, at: new Date().toISOString()};
     applyExtraction(p, {facts: d.update.facts}, d.model_input, d.mapping_notes);
     toast(`Chart updated: ${d.update.added.length} added, ${d.update.changed.length} changed. Confirm the chart to rescore.`);
@@ -241,7 +242,8 @@ const SCORE_FIELDS = new Set(['age', 'sex', 'chest_pain', 'radiation_of_pain', '
 const STATUS_WORD = {present: 'documented', absent: 'documented as absent', unknown: 'unclear in the note'};
 function evidenceMarkup(p, fields, onlyPresent = false) {
   const seen = new Set(), facts = factsOf(p).filter(f => fields.includes(f.field) && !(onlyPresent && f.status !== 'present') && !seen.has(f.status + f.source_text) && seen.add(f.status + f.source_text));
-  if (!facts.length) return '<span class="no-evidence">Not mentioned in the note</span>';
+  const source = fields.map(f => p.inputSources?.[f]).find(Boolean);
+  if (!facts.length) return `<span class="no-evidence">${source ? 'From the ' + escapeHtml(source) : 'Not mentioned in the note'}</span>`;
   return facts.map(f => `<button type="button" class="evidence ${f.status}" data-fact="${escapeHtml(f.id)}" title="${STATUS_WORD[f.status]} · show in the note">“${escapeHtml(f.source_text.length > 90 ? f.source_text.slice(0, 88) + '…' : f.source_text)}”${f.status === 'present' ? '' : `<small>${STATUS_WORD[f.status]}</small>`}</button>`).join('');
 }
 function inputFormMarkup(p) {

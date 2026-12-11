@@ -35,3 +35,15 @@ def test_no_ecg_and_no_troponin_stay_missing():
 def test_admission_reasons_only_add_symptoms():
     x, notes = tables.merge(ClinicalInput(symptoms={"radiation": True}), "DEMO0009")
     assert x.symptoms.chest_discomfort and x.symptoms.radiation and any("admission reasons" in n for n in notes)
+
+
+def test_sex_comes_from_the_patient_record_when_the_note_gives_none():
+    from backend.app import _from_records
+    x, notes, sources = _from_records(ClinicalInput(age=64), ["sex not found in the facts: the model will impute it"], None, "shah-demo")
+    assert x.sex == "M" and sources == {"sex": "patient record (FHIR Patient.gender)"} and not notes
+    x, notes, _ = _from_records(ClinicalInput(sex="F"), [], None, "shah-demo")
+    assert x.sex == "M" and "differs from the patient record" in notes[0]
+    x, _, sources = _from_records(ClinicalInput(), [], "DEMO0003", "DEMO0003")
+    assert x.sex == "F" and sources["sex"] == "coded encounter tables"
+    x, notes, sources = _from_records(ClinicalInput(sex="F"), ["n"], "okafor-variant", None)
+    assert x.sex == "F" and notes == ["n"] and sources == {}
