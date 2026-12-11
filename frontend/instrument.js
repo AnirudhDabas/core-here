@@ -202,7 +202,7 @@ function renderChanges(p){
   $('#patientContent').innerHTML='<section class="case-sheet"><small class="micro">Case history</small><h2>What changed</h2>'+
     (p.confirmedReviews || []).map((_,i)=>revisionComparison(p,i)).reverse().join('')+
     (events.length?events.map(n=>`<article><small>Revision ${escapeHtml(n.revision)} · ${escapeHtml(n.type)}</small><p>${escapeHtml(n.text)}</p></article>`).join(''):'<p>No confirmed edits to this case.</p>')+
-    voiceHandoverMarkup(p)+'</section>';
+    verdictHistoryMarkup(p)+voiceHandoverMarkup(p)+'</section>';
   if($('#retryVoiceHandover'))$('#retryVoiceHandover').onclick=()=>retryVoiceAssessment(p);
   if($('#cancelVoiceHandover'))$('#cancelVoiceHandover').onclick=()=>cancelVoiceAssessment(p);
 }

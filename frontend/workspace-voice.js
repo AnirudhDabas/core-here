@@ -153,7 +153,7 @@ function focusVoiceTarget(target) {
   if (destination === activeTab) render();
   else setTab(destination);
   const selector = {troponin_trend: '#resultTrend', ecg_evidence: '#sourceBody',
-    risk_summary: '.reading h2', guideline_sources: '#voiceAssessment', overview: '#patientContent'}[target];
+    risk_summary: '.reading h2', guideline_sources: '#guidancePanel', overview: '#patientContent'}[target];
   const node = $(selector) ?? $('#patientContent');
   node.tabIndex = -1;
   node.focus();

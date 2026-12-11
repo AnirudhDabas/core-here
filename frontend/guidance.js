@@ -78,6 +78,7 @@ function mountGuidelines(p) {
   host.innerHTML = '<div class="panel-head"><div><h2>Guidelines and points to review</h2><p>CCS excerpts for these findings, and drafted points that quote them</p></div><button class="button small">Find guidance</button></div><div class="card-body" aria-live="polite"></div>';
   document.querySelector('#patientContent .workspace-grid > .stack').append(host);
   const button = host.querySelector('button'), body = host.querySelector('.card-body');
+  if (typeof similarVerdictsMarkup === 'function') host.insertAdjacentHTML('beforeend', similarVerdictsMarkup(p));
   const ready = p.confirmed && !!p.input;
   button.disabled = !ready;
   body.append(guidanceEl('p', 'tool-hint', ready ? 'Uses the confirmed findings and the current estimate. Nothing is searched until you ask.' : 'Confirm the chart to look for guidance.'));

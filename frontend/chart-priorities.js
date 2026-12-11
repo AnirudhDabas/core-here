@@ -56,7 +56,7 @@ function chartPriorities(p) {
   if(!series.length)add('troponin',1,'No eligible timed troponin in the six-hour window');
   if(!p.input.ecg)add('ecg_rhythm',1,'ECG input unavailable');
   for(const rejected of p.extraction?.rejected || []) {
-    if(SCORE_FIELDS.has(rejected.draft.field))add(rejected.draft.field,1,'An extracted source quote failed verification');
+    if(SCORE_FIELDS.has(rejected.draft.field))add(rejected.draft.field,1,'A drafted quote did not match the note word for word, so it was left out. Check this input against the note');
   }
   if(scoreIsCurrent(p)) {
     const signed=new Map();
@@ -109,9 +109,11 @@ function prioritizeChart(p) {
     if(rejected.length) {
       const details=document.createElement('details'), summary=document.createElement('summary');
       summary.textContent='Excluded extraction';details.append(summary);
-      for(const r of rejected) {
+      // One drafted quote can be rejected for several fields (prior PCI and prior CABG share a sentence): show it once.
+      const lines=new Set(rejected.map(r=>'“'+r.draft.source_text+'” was not found word for word in the note, so it was not used.'));
+      for(const text of lines) {
         const note=document.createElement('p');
-        note.textContent=[r.draft.source_text,...r.reasons].filter(Boolean).join(' · ');
+        note.textContent=text;
         details.append(note);
       }
       evidence.append(details);
