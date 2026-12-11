@@ -200,7 +200,7 @@ body:not(.in-case) .panel { border-radius: 6px; box-shadow: none; }
 }
 @media(max-width:700px) {
  .desktop-crumb {display:none}
- .desk-bar .mobile-crumb {display:inline-flex;align-items:center;gap:5px;vertical-align:middle;font:650 20px/1 Georgia,serif;letter-spacing:-.04em}
+ .desk-bar .mobile-crumb {display:inline-flex;align-items:center;gap:5px;vertical-align:middle;min-height:44px;padding:0;border:0;background:transparent;color:var(--brand-dark);font:inherit;font-weight:600;cursor:pointer}
  .mobile-crumb .dil-heart {width:20px;height:20px}
  .in-case #toast {bottom:76px;left:50%;max-width:90vw;width:max-content}
  .reading .micro {text-transform:none;letter-spacing:.035em;font-size:11px}

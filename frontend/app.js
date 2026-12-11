@@ -19,7 +19,7 @@ for (const patient of patients) {
     }
   }
 }
-let selectedId='shah-demo',view='patients',activeTab='summary',query='',filter='all',drafts={},toastTimer;
+let selectedId=null,view='patients',activeTab='summary',query='',filter='all',drafts={},toastTimer;
 let workspaceModelStatus = window.modelHealth?.model_status || 'error';
 for (const p of patients) {
   if (p.prediction && (!window.modelHealth?.model_version || p.prediction.model?.version !== window.modelHealth.model_version)) {

@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="icon" type="image/svg+xml" href="dil-heart.svg">
 <link rel="stylesheet" href="brand.css">
-<title>Dil · MI decision support</title>
+<title>Dil-agent · MI decision support</title>
 <style>
   :root{
     --ink:#101828; --ink-2:#344054; --muted:#667085; --line:#D0D5DD; --line-2:#EAECF0;
@@ -358,7 +358,7 @@
   .tip span{color:#D0D5DD;font-size:12px}
   .prob-wrap:hover .tip,.prob-wrap:focus-visible .tip,.prob-wrap:focus .tip{opacity:1;visibility:visible;transform:none}
 
-  /* Dil brand */
+  /* Dil-agent brand */
   .logo{gap:10px}
   .logo .dil-heart{width:30px;height:30px}
   .wm{font-size:21px;font-weight:800;letter-spacing:-.6px;color:var(--ink);line-height:1}
@@ -419,9 +419,9 @@
 </defs></svg>
 
 <header class="top">
-  <div class="logo" role="img" aria-label="Dil">
+  <div class="logo" role="img" aria-label="Dil-agent">
     <img class="dil-heart" src="dil-heart.svg" width="32" height="32" alt="">
-    <span class="wm">Dil</span>
+    <span class="wm">Dil-agent</span>
   </div>
   <div class="seg" role="group" aria-label="Choose view">
     <button id="vPhys" aria-pressed="true"><span class="i" data-i="steth"></span>Physician</button>
@@ -944,7 +944,7 @@ He <mark class="neg">denies fever, cough, orthopnea, leg swelling</mark>, or rec
       state.trop3
         ? {st:"done", tm:"3:00", tt:"Repeat troponin", td:`${state.trop3} ng/L · rising (+${state.trop3-185})`, icon:"drop", src:"src-trop3"}
         : {st:"pending", tm:"3:00", tt:"Repeat troponin", td:"Drawn, result pending", icon:"clock", src:"src-trop3"},
-      {st:"now", tm:"3:10", tt:"Dil estimate", td:p, icon:"gauge", src:null},
+      {st:"now", tm:"3:10", tt:"Dil-agent estimate", td:p, icon:"gauge", src:null},
       {st:"next", tm:"Next", tt:"Suggested", td:"Repeat ECG · cardiology consult · echo", icon:"clip", src:null},
     ];
     $("#timeline").innerHTML = steps.map(x => `
