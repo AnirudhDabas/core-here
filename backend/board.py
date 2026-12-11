@@ -23,7 +23,7 @@ from extraction.config import MODEL, get_client, response_text
 from extraction.extract import _inline_schema
 
 AGENT_MODEL = os.environ.get("BOARD_AGENT_MODEL", "north-internal-experimental")
-MAX_TOOL_STEPS = 4
+MAX_TOOL_STEPS = 6
 
 
 # --------------------------------------------------------------------------- request shapes
@@ -334,7 +334,70 @@ TOOLS = [
         "name": "get_patient",
         "description": "Read every board item for one patient by id.",
         "parameters": {"type": "object", "properties": {"patient_id": {"type": "string"}}, "required": ["patient_id"]}}},
+    {"type": "function", "function": {
+        "name": "propose_status_change",
+        "description": "Propose a new care status for one patient. Nothing changes until a clinician approves it on the board. "
+                       "Use 'Automatic' to hand the status back to the board's suggestion. Only when the clinician asked for a change.",
+        "parameters": {"type": "object", "properties": {
+            "patient_id": {"type": "string"},
+            "status": {"type": "string", "enum": CARE_STATUSES + ["Automatic"]},
+            "reason": {"type": "string", "description": "one short sentence, from the board items"}},
+            "required": ["patient_id", "status", "reason"]}}},
+    {"type": "function", "function": {
+        "name": "propose_note",
+        "description": "Propose a short draft for one patient's encounter note (at most 4 sentences). Read the patient first. "
+                       "Use only facts from that patient's board items; no diagnosis, doses or orders. "
+                       "A clinician reviews it before it goes into the draft. Only when the clinician asked for a note.",
+        "parameters": {"type": "object", "properties": {
+            "patient_id": {"type": "string"},
+            "text": {"type": "string"}},
+            "required": ["patient_id", "text"]}}},
 ]
+
+NOTE_MAX_CHARS = 700
+
+
+class ProposedAction(BaseModel):
+    id: str
+    type: Literal["set_status", "draft_note"]
+    patient_id: str
+    patient_name: str
+    status: Optional[str] = None
+    text: Optional[str] = None
+    reason: str = ""
+
+
+def _propose(patients: list[BoardPatient], name: str, args: dict, looked_up: set[str],
+             proposals: dict[tuple[str, str], ProposedAction]) -> dict:
+    """Validate a proposal and queue it. Returns what the model sees; never changes the board."""
+    p = {x.id: x for x in patients}.get(str(args.get("patient_id", "")))
+    if p is None:
+        return {"error": "no such patient on the board"}
+    if name == "propose_status_change":
+        status = str(args.get("status", ""))
+        if status not in CARE_STATUSES + ["Automatic"]:
+            return {"error": f"status must be one of {CARE_STATUSES + ['Automatic']}"}
+        if status == "Automatic" and not p.care_status_set_by_team:
+            return {"error": "the status is already automatic"}
+        if status != "Automatic" and p.care_status == status and p.care_status_set_by_team:
+            return {"error": f"{p.name} is already set to {status}"}
+        reason = str(args.get("reason", ""))[:240]
+        if _percents(reason) - _percents(board_text([p])):
+            reason = ""
+        a = ProposedAction(id=f"a{len(proposals) + 1}", type="set_status", patient_id=p.id, patient_name=p.name, status=status, reason=reason)
+    else:
+        if p.id not in looked_up:
+            return {"error": "read this patient with get_patient or filter_patients before drafting a note"}
+        text = " ".join(str(args.get("text", "")).split())
+        if not text:
+            return {"error": "the note is empty"}
+        if len(text) > NOTE_MAX_CHARS:
+            return {"error": f"keep the note under {NOTE_MAX_CHARS} characters"}
+        if _percents(text) - _percents(board_text([p])):
+            return {"error": "the note states a percentage that is not on this patient's board items; use only board numbers"}
+        a = ProposedAction(id=f"a{len(proposals) + 1}", type="draft_note", patient_id=p.id, patient_name=p.name, text=text)
+    proposals[(a.type, a.patient_id)] = a
+    return {"proposed": True, "patient_id": p.id, "note": "Queued for clinician approval. Nothing has changed yet."}
 
 
 class _AskFinal(BaseModel):
@@ -351,6 +414,7 @@ class AskResponse(BaseModel):
     reasoning: list[str]
     dropped: list[str]
     model: str
+    actions: list[ProposedAction] = []
 
 
 ASK_PROMPT = """You answer questions from emergency clinicians about their ED board of patients being assessed for possible myocardial infarction.
@@ -360,6 +424,9 @@ Rules:
 2. Do not diagnose, give doses or make disposition decisions; describe what the board shows and what is due.
 3. If the question cannot be answered from the board, say so.
 4. Keep the answer to at most three short sentences.
+5. You cannot change anything yourself. When the clinician asks for a change (a care status or a draft note), use
+   propose_status_change or propose_note; a clinician approves each one on the board. Propose only what was asked,
+   and say in the answer what you proposed and that it is waiting for approval.
 Finish with JSON: answer, patient_ids (the patients the answer is about, most relevant first), and open_patient_id (empty string unless the clinician asked to open a patient)."""
 
 
@@ -392,6 +459,7 @@ def _ask(req: AskRequest, client, model: str) -> AskResponse:
     messages = [{"role": "system", "content": ASK_PROMPT},
                 {"role": "user", "content": f"Board as of {req.as_of or 'now'} has these patients:\n{roster}\n\nQuestion: {req.question}"}]
     calls, reasoning, returned = [], [], set()
+    proposals: dict[tuple[str, str], ProposedAction] = {}
     for _ in range(MAX_TOOL_STEPS):
         resp = client.chat(model=model, messages=messages, tools=TOOLS, temperature=0)
         msg = resp.message
@@ -406,9 +474,14 @@ def _ask(req: AskRequest, client, model: str) -> AskResponse:
                 args = json.loads(tc.function.arguments or "{}")
             except json.JSONDecodeError:
                 args = {}
-            result = _tool_result(req.patients, tc.function.name, args)
-            returned |= {p["id"] for p in result.get("patients", [])} | ({result["id"]} if "id" in result else set())
-            calls.append(f"{tc.function.name}({json.dumps(args, separators=(',', ':'))}) → {result.get('count', 1 if 'id' in result else 0)} patient(s)")
+            if tc.function.name.startswith("propose_"):
+                result = _propose(req.patients, tc.function.name, args, returned, proposals)
+                shown = {k: (v[:60] + "…" if isinstance(v, str) and len(v) > 60 else v) for k, v in args.items()}
+                calls.append(f"{tc.function.name}({json.dumps(shown, separators=(',', ':'))}) → {'queued for approval' if result.get('proposed') else 'refused: ' + result.get('error', '')}")
+            else:
+                result = _tool_result(req.patients, tc.function.name, args)
+                returned |= {p["id"] for p in result.get("patients", [])} | ({result["id"]} if "id" in result else set())
+                calls.append(f"{tc.function.name}({json.dumps(args, separators=(',', ':'))}) → {result.get('count', 1 if 'id' in result else 0)} patient(s)")
             messages.append({"role": "tool", "tool_call_id": tc.id,
                              "content": [{"type": "document", "document": {"data": json.dumps(result)}}]})
     final = client.chat(model=model, messages=messages + [{"role": "user", "content": "Give the final JSON now."}],
@@ -423,5 +496,9 @@ def _ask(req: AskRequest, client, model: str) -> AskResponse:
         dropped.append(f"{answer} (states a percentage the tools did not return)")
         answer = "I couldn't give a grounded answer; the matching patients are highlighted on the board." if ids else "I couldn't answer that from the board."
     open_id = draft.open_patient_id if draft.open_patient_id in known else None
+    actions = list(proposals.values())
+    for a in actions:
+        if a.patient_id not in ids:
+            ids.append(a.patient_id)
     return AskResponse(answer=answer, patient_ids=ids, open_patient_id=open_id, tool_calls=calls,
-                       reasoning=[r for r in reasoning if r][:4], dropped=dropped, model=model)
+                       reasoning=[r for r in reasoning if r][:4], dropped=dropped, model=model, actions=actions)
