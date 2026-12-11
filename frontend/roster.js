@@ -262,6 +262,7 @@ function mountCareStatus(p) {
   }
   bindCareStatus(document.getElementById('main'), render);
   bindInsights(document.getElementById('patientContent'), render);
+  if (typeof mountPatientLink === 'function') mountPatientLink(p);
 }
 function careStatusMarkup(p, h, {compact = false} = {}) {
   const s = careStatus(p, h), [, label, tone] = careStatusInfo(s.id), autoLabel = careStatusInfo(s.auto.id)[1];
