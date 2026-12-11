@@ -72,6 +72,8 @@ def _from_records(x: ClinicalInput, notes: list[str], encounter_id, patient_id):
             sources["sex"] = "patient record (FHIR Patient.gender)"
     found = {"age": x.age, "sex": x.sex, "respiratory rate": x.resp_rate_first}  # the mapper's "will impute" warnings no longer apply
     notes = [n for n in notes if not any(v is not None and n.startswith(f"{label} not found") for label, v in found.items())]
+    if "sex" in sources:
+        notes = [n for n in notes if not n.startswith("sex was not among the extracted facts")]
     return x, table_notes + record_notes + notes, sources
 
 
