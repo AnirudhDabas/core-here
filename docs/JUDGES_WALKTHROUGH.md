@@ -1,5 +1,15 @@
 # Dil-agent judge walkthrough
 
+## The evening shift · five minutes
+
+On Windows, run `./start-preview.ps1 -Approved -Port 8135` from the repository with its Python environment installed. Open **Guided demo** on the roster, then select **Start timer** when the first presenter begins. [Presentation](http://127.0.0.1:8135/demo.html)
+
+Each scene has a 25-second speaking slot. Use the right and left arrows to move, or select a rubric heading to jump to its section. The clock follows elapsed time independently of navigation. Press **N** for the current script, or keep the printable run sheet open in a separate presenter window. [Presenter run sheet](http://127.0.0.1:8135/demo.html?script)
+
+Shah’s estimate is scored live. The calibration plot comes from the official held-out evaluation. The correction scene replays an evaluated synthetic encounter with a simulated confirmation. The optional **Search the reviewed corpus** action calls the live retrieval service.
+
+## Short technical walkthrough
+
 Start the development preview with `./start-preview.ps1` on Windows. Open the roster at [localhost:8128](http://127.0.0.1:8128/). Use the synthetic Shah encounter for the presentation. The walkthrough always scores the original challenge inputs, so it can be rehearsed without modifying a physician’s open chart.
 
 ## A 90-second presentation
