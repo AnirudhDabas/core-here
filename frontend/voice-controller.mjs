@@ -53,6 +53,9 @@ export class VoiceController {
 
   caseChanged() {
     if (this.turn && !this.isCurrent(this.turn)) this.cancel();
+    const current = this.readCase();
+    if (this.lastAnswer && (current?.session_id !== this.lastAnswer.session_id ||
+        current?.id !== this.lastAnswer.case_id || current?.revision !== this.lastAnswer.base_revision)) this.lastAnswer = null;
   }
 
   async record() {
@@ -136,8 +139,10 @@ export class VoiceController {
   async interpret(turn) {
     const snapshot = this.readCase();
     const selection = snapshot.observations.filter(item => item.fact_id).slice(0, 30);
+    const prior = this.previousExchange(turn);
     const body = {
       transcript: turn.transcript,
+      ...(prior ? {previous_question: prior.question} : {}),
       observations: selection.map(item => ({
         id: item.fact_id,
         label: `Troponin ${item.value} ${item.unit} (${item.taken_at ?? 'unknown'} h collected)`,
@@ -192,12 +197,24 @@ export class VoiceController {
     });
   }
 
+  previousExchange(turn) {
+    const prior = this.lastAnswer;
+    return prior && prior.case_id === turn.case_id && prior.session_id === turn.session_id &&
+      prior.base_revision === turn.base_revision && prior.turn_id !== turn.turn_id ? prior : null;
+  }
+
   async answer(turn) {
     const snapshot = this.readCase();
+    const prior = this.previousExchange(turn);
+    const context = prior ? {previous_question: prior.question, previous_answer: prior.answer} : {};
     const result = await this.request(turn, 'answering', (identity, signal) => this.client.answer({
-      ...identity, question: turn.plan.question, facts: snapshot.facts, risk_probability: snapshot.guideline_probability ?? null,
+      ...identity, ...context, question: turn.plan.question, facts: snapshot.facts, risk_probability: snapshot.guideline_probability ?? null,
     }, signal), () => this.answer(turn));
-    if (result) this.publish('answered', {result});
+    if (result) {
+      this.lastAnswer = {...this.identity(turn), session_id: turn.session_id, question: turn.plan.question,
+        answer: result.items.find(item => item.kind === 'answer')?.text ?? null};
+      this.publish('answered', {result});
+    }
   }
 
   apply() {

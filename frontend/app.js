@@ -134,6 +134,7 @@ function renderPatient(p){
  mountTemporalSummary(p);
  mountCareStatus(p);
  syncWorkspaceVoice(p);
+ if(focused?.matches('[data-voice=text]') && focused.isConnected && !focused.disabled) focused.focus({preventScroll:true});
  document.querySelectorAll('[data-go]').forEach(b=>b.onclick=()=>setTab(b.dataset.go));
 }
 function workflow(p){const reviewed=p.reviewedRevision===p.revision;return `<section class="panel"><div class="panel-head"><h2>Encounter checklist</h2><span class="muted" style="font-size:10px">${[p.confirmed,p.notes.length>0,reviewed,p.completed].filter(Boolean).length} of 4</span></div><div class="workflow">${[[p.confirmed,'Pull & confirm the chart','Extract the note, check facts against their source.','chart'],[p.notes.length>0,'Session notes','Record findings and new information.','encounter'],[reviewed,'Review the assessment','Review the current assessment and its limitations.','assessment'],[p.completed,'Save the encounter','Keep a reviewed note in the record.','assessment']].map(([done,title,sub,tab],i)=>`<div class="workflow-item"><span class="step-circle ${done?'complete':''}">${done?'✓':i+1}</span><div><strong>${title}</strong><p>${sub}</p></div><button class="text-button" data-go="${tab}" aria-label="${title}">→</button></div>`).join('')}</div></section>`;}

@@ -60,25 +60,26 @@ export function mountVoicePanel(host, workspace) {
   host.innerHTML = `
     <section class="panel" aria-label="Physician voice">
       <div class="panel-head"><h2>Physician copilot</h2><span data-voice="case"></span><button class="detail-link" id="closeVoice" type="button">Close</button></div>
-      <div class="card-body"><div class="voice-studio">
-        <div class="record-deck"><span data-voice="mic-state">Microphone off</span><copilot-ribbon class="voice-ribbon"></copilot-ribbon><div class="voice-toolbar">
-          <button type="button" class="button primary" data-voice="record">Start recording</button>
-          <button type="button" class="button" data-voice="stop" hidden>Stop</button>
-          <button type="button" class="button" data-voice="cancel" hidden>Discard turn</button>
-          <meter aria-label="Microphone input level" min="0" max="1" data-voice="meter" hidden></meter>
-          <span data-voice="duration" hidden></span>
-        </div></div>
-        <div class="voice-composer"><p class="tool-hint" data-voice="selection" hidden></p>
-        <p role="status" aria-live="polite" data-voice="status"></p>
-        <audio controls data-voice="replay" hidden></audio>
-        <div class="voice-prompts" data-voice="prompts"><button type="button" data-question="Show me the troponin trend.">Show troponin trend ↗</button><button type="button" data-question="What evidence supports the assessment?">Explain the evidence ↗</button><button type="button" data-question="Does the STEMI reperfusion passage apply to this patient?">Check STEMI passage applicability ↗</button></div>
-        <label>Your request<textarea placeholder="Ask about the case or describe a chart update…" data-voice="text" rows="3" maxlength="4000"></textarea></label>
-        <button type="button" class="button" data-voice="submit">Submit</button>
-        <button type="button" class="button" data-voice="retry" hidden>Retry</button>
-        </div></div><div data-voice="output"></div>
-        <div class="voice-toolbar">
+      <div class="card-body">
+        <div class="voice-thread" role="region" aria-label="Conversation" tabindex="0">
+          <div data-voice="history"></div>
+          <div class="voice-prompts" data-voice="prompts"><button type="button" data-question="Show me the troponin trend.">Show troponin trend ↗</button><button type="button" data-question="What evidence supports the assessment?">Explain the evidence ↗</button><button type="button" data-question="Does the STEMI reperfusion passage apply to this patient?">Check STEMI passage applicability ↗</button></div>
+          <p class="voice-question" data-voice="utterance" hidden></p>
+          <audio controls data-voice="replay" hidden></audio>
+          <div data-voice="output"></div>
           <button type="button" class="button primary" data-voice="apply" hidden>Apply update</button>
-          <button type="button" class="button" data-voice="edit" hidden>Edit transcript</button>
+        </div>
+        <div class="voice-composer">
+          <p class="tool-hint" data-voice="selection" hidden></p>
+          <p role="status" aria-live="polite" data-voice="status"></p>
+          <label><span data-voice="label">Your request</span><textarea placeholder="Ask about this case…" data-voice="text" rows="2" maxlength="4000"></textarea></label>
+          <div class="voice-actions"><div class="record-deck"><copilot-ribbon class="voice-ribbon" aria-hidden="true"></copilot-ribbon>
+            <button type="button" class="button" data-voice="record">Record</button><button type="button" class="button" data-voice="stop" hidden>Stop</button></div>
+            <span class="mic-indicator" data-voice="mic-state">Microphone off</span><meter aria-label="Microphone input level" min="0" max="1" data-voice="meter" hidden></meter><span data-voice="duration" hidden></span>
+            <button type="button" class="button primary" data-voice="submit">Send</button></div>
+          <button type="button" class="detail-link" data-voice="cancel" hidden>Discard turn</button>
+          <button type="button" class="button" data-voice="retry" hidden>Retry</button>
+          <button type="button" class="detail-link" data-voice="edit" hidden>Edit transcript</button>
         </div>
       </div>
     </section>`;
@@ -86,7 +87,24 @@ export function mountVoicePanel(host, workspace) {
   host.querySelector('#closeVoice').onclick = () => document.querySelector('#openPhysicianVoice')?.click();
   const input = get('text');
   let lastStatus = null;
-  let retryTimer;
+  let retryTimer, draft = '', historyKey = '', paintedAnswer, revision = workspace.readCase()?.revision;
+  const exchanges = workspace.exchanges ?? [];
+  const finished = phase => ['answered','applied','complete','unsupported','no_change'].includes(phase);
+  function paintHistory(turn) {
+    const older = exchanges.filter(entry => entry.id !== turn?.turn_id);
+    const key = older.map(entry => entry.id).join('|');
+    if (key === historyKey) return;
+    historyKey = key;
+    const history = get('history');
+    history.replaceChildren();
+    for (const entry of older) {
+      const row = element('details');
+      row.className = 'previous-exchange';
+      row.append(element('summary', entry.question));
+      showAnswer(row, entry.result);
+      history.append(row);
+    }
+  }
 
   function paint(turn) {
     const phase = turn?.status;
@@ -101,7 +119,22 @@ export function mountVoicePanel(host, workspace) {
       if (lastStatus === phase) return;
     }
     const current = workspace.readCase();
-    get('prompts').hidden = Boolean(phase) || !current;
+    if (revision !== current?.revision) {
+      exchanges.length = 0;
+      draft = '';
+      revision = current?.revision;
+    }
+    if (phase === 'answered' && !exchanges.some(entry => entry.id === turn.turn_id)) {
+      exchanges.push({id: turn.turn_id, question: turn.plan.question, result: turn.result, revision, context: controller.lastAnswer});
+      if (exchanges.length > 12) exchanges.shift();
+    }
+    paintHistory(turn);
+    get('prompts').hidden = Boolean(phase) || !current || exchanges.length > 0;
+    const utterance = get('utterance');
+    utterance.hidden = !finished(phase) || !turn?.transcript;
+    utterance.textContent = utterance.hidden ? '' : turn.transcript;
+    const nextRequest = finished(phase) || !phase;
+    get('label').textContent = nextRequest && (turn || exchanges.length) ? 'Ask a follow-up' : 'Your request';
     get('case').textContent = current?.name ?? current?.id ?? 'Select a case';
     const selected = current?.observations.find(item => item.fact_id === current.selected_observation_id);
     const selection = get('selection');
@@ -114,12 +147,11 @@ export function mountVoicePanel(host, workspace) {
     get('record').hidden = recording;
     get('stop').hidden = !recording;
     if (recording && lastStatus !== phase) {
-      host.scrollIntoView({block:'start',behavior:'instant'});
       get('stop').focus({preventScroll:true});
     }
     get('meter').hidden = !recording;
     get('duration').hidden = !recording;
-    get('cancel').hidden = !turn;
+    get('cancel').hidden = !turn || finished(phase);
     get('cancel').textContent = ['awaiting_review', 'editing', 'clarifying'].includes(phase) ? 'Discard' : 'Cancel';
     const status = get('status');
     const appliedStatus = {refreshing: 'Facts updated. Refreshing the assessment…',
@@ -136,7 +168,8 @@ export function mountVoicePanel(host, workspace) {
       replay.load();
     }
     replay.hidden = !turn?.replay_url || turn.transcript !== turn.raw_transcript;
-    if (input.value !== (turn?.transcript ?? '')) input.value = turn?.transcript ?? '';
+    const value = nextRequest ? draft : turn?.transcript ?? '';
+    if (input.value !== value) input.value = value;
     input.disabled = !current || PROCESSING_AUDIO.has(phase) || phase === 'applying';
     get('submit').disabled = input.disabled || phase === 'awaiting_review';
     const retry = get('retry');
@@ -146,8 +179,10 @@ export function mountVoicePanel(host, workspace) {
     if (retry.disabled) retryTimer = setTimeout(() => { retry.disabled = false; }, turn.retry_at - Date.now());
     const apply = get('apply');
     apply.hidden = phase !== 'awaiting_review';
-    get('edit').hidden = !['awaiting_review', 'clarifying', 'answered', 'error'].includes(phase) || !turn.transcript;
+    get('edit').hidden = !['awaiting_review', 'clarifying', 'error'].includes(phase) || !turn.transcript;
     const output = get('output');
+    if (phase === 'answered' && paintedAnswer === turn.result) return;
+    paintedAnswer = phase === 'answered' ? turn.result : null;
     output.replaceChildren();
     if (phase === 'awaiting_review') {
       if (current?.model_available === false) {
@@ -170,6 +205,8 @@ export function mountVoicePanel(host, workspace) {
       if (lastStatus !== phase) apply.focus();
     } else if (phase === 'answered') {
       showAnswer(output, turn.result);
+      if (lastStatus !== phase) host.querySelector('.voice-thread').scrollTop = get('utterance').offsetTop;
+      if (document.activeElement === get('submit')) input.focus({preventScroll:true});
     } else if (phase === 'applied') {
       if (workspace.comparison) output.insertAdjacentHTML('beforeend',workspace.comparison(turn.result.revision));
       output.append(element('p', `Revision ${turn.result.revision} · ${turn.result.operations.length} reviewed change(s)`));
@@ -178,14 +215,16 @@ export function mountVoicePanel(host, workspace) {
   }
 
   const controller = new VoiceController({...workspace, onState: paint});
+  if (exchanges.at(-1)?.revision === revision) controller.lastAnswer = exchanges.at(-1).context;
   const discard = () => {
+    draft = '';
     const wasApplied = controller.turn?.status === 'applied';
     controller.cancel();
     get('status').textContent = wasApplied ? 'Reviewed update saved.' : 'Voice turn discarded.';
     get('record').focus();
   };
   const keys = event => {
-    if (event.key === 'Escape' && controller.turn && !document.querySelector('dialog[open]')) {
+    if (event.key === 'Escape' && host.contains(document.activeElement) && controller.turn && !finished(controller.turn.status) && !document.querySelector('dialog[open]')) {
       event.preventDefault();
       discard();
     }
@@ -195,12 +234,12 @@ export function mountVoicePanel(host, workspace) {
     button.onclick = () => { if (!controller.turn) void controller.type(button.dataset.question); };
   }
   input.onkeydown = event => {
-    if ((event.ctrlKey || event.metaKey) && event.key === 'Enter') {
+    if (event.key === 'Enter' && !event.shiftKey && !event.isComposing && !event.altKey) {
       event.preventDefault();
       get('submit').click();
     }
   };
-  get('record').onclick = () => { void controller.record(); };
+  get('record').onclick = () => { draft = ''; void controller.record(); };
   get('stop').onclick = () => { void controller.stop(); };
   get('cancel').onclick = discard;
   get('retry').onclick = () => { void controller.retry(); };
@@ -210,24 +249,25 @@ export function mountVoicePanel(host, workspace) {
     input.focus();
   };
   input.oninput = () => {
-    if (controller.turn) controller.edit(input.value);
+    if (controller.turn && !finished(controller.turn.status)) controller.edit(input.value);
+    else draft = input.value;
   };
   get('submit').onclick = () => {
     if (controller.turn?.status === 'editing') void controller.submit();
-    else if (input.value.trim()) void controller.type(input.value);
+    else if (input.value.trim()) { const text = input.value; draft = ''; void controller.type(text); }
   };
   void voiceClient.config().then(config => { controller.recorder.maxSeconds = config.max_seconds; }).catch(() => {});
   paint(null);
   return {
     askQuestion(text) {
-      if (controller.turn || input.value.trim()) {
+      if ((controller.turn && !finished(controller.turn.status)) || input.value.trim()) {
         get('status').textContent = 'Finish the current request or discard it before starting another.';
         return;
       }
       void controller.type(text);
     },
     focusRecord() {
-      host.scrollIntoView({block:'start',behavior:'instant'});
+      if (!matchMedia('(min-width: 900px)').matches) host.scrollIntoView({block:'nearest'});
       get('record').focus({preventScroll:true});
     },
     caseChanged() {

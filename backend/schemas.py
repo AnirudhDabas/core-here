@@ -81,6 +81,7 @@ class Interval(BaseModel):
 
 
 class PredictResponse(BaseModel):
+    linear_predictor: Optional[float] = Field(None, description="Full score before applying the logistic function")
     model_status: Literal["ready", "pending"]
     model: Optional[ModelInfo] = None
     probability: Optional[float] = None

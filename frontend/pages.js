@@ -19,7 +19,7 @@ function renderSummary(p) {
   const next = state ? `<div class="summary-next"><div><strong>${state[0]}</strong><p>${state[1]}</p></div><button class="button primary" data-go="${state[2]}">${state[3]}</button></div>` : '';
   if (!a) { $('#patientContent').innerHTML = `${flowBanner(p)}<div class="summary-page"><p class="summary-reason">${escapeHtml(p.reason)}</p>${next}</div>`; return; }
   const category = assessmentCategory(a), iv = a.interval, x = p.input, trop = troponinObservations(p, a.at);
-  const drivers = groupedDrivers(resp), max = Math.max(...drivers.map(r => Math.abs(r.log_odds)), .0001), unknown = (resp?.imputed || []).map(f => FEATURE_LABELS[f] || f);
+  const drivers = groupedDrivers(resp), unknown = (resp?.imputed || []).map(f => FEATURE_LABELS[f] || f);
   const e = x.ecg, s = x.symptoms;
   const basis = [[x.age !== null && x.age + ' y', x.sex === 'M' ? 'male' : x.sex === 'F' ? 'female' : null].filter(Boolean).join(', '),
     trop.length ? 'troponin ' + trop.map(o => numberLabel(o.value)).join(' → ') + ' ng/L' : 'no troponin result',
@@ -31,16 +31,29 @@ function renderSummary(p) {
   <section class="panel summary-estimate ${state ? 'stale' : ''}"><div><p class="eyebrow">CHANCE OF HEART ATTACK (MI) AT PRESENTATION</p><div class="summary-number ${category}">${pct(a.probability)}${category !== 'unassessed' ? `<span class="badge ${category}">${likelihoodLabels[category]}</span>` : ''}</div>
   <p class="summary-compare"><strong>${timesAverage(a.probability, a.prevalence)}</strong> the average emergency patient (${pct(a.prevalence, 1)})${iv ? ` · likely range ${pct(iv.low)} to ${pct(iv.high)}` : ''}</p>
   ${before ? `<p class="summary-trend">${a.probability > before.probability ? '↑ Up' : a.probability < before.probability ? '↓ Down' : 'Unchanged'} from ${pct(before.probability)} once the ${hourLabel(a.at)} troponin came back.</p>` : ''}</div></section>
-  <section class="panel"><div class="panel-head"><h2>Why</h2></div><div class="card-body">${drivers.slice(0, 4).map(r => `<div class="driver"><span>${escapeHtml(r.label)}</span><div class="driver-bar"><i class="${r.log_odds > 0 ? 'up' : 'down'}" style="width:${Math.max(3, Math.abs(r.log_odds) / max * 100)}%"></i></div><b class="${r.log_odds > 0 ? 'up' : 'down'}">${r.log_odds > 0 ? 'raises' : 'lowers'}</b></div>`).join('')}${unknown.length ? `<p class="time-alert">Not known, so a typical value was used: ${escapeHtml(unknown.join(', ').toLowerCase())}.</p>` : ''}</div></section>
+  <section class="panel"><div class="panel-head"><h2>Why</h2></div><div class="card-body">${driverRows(resp, drivers.slice(0, 4))}<p class="tool-hint">${driverMethod}</p>${unknown.length ? `<p class="time-alert">Not known, so a typical value was used: ${escapeHtml(unknown.join(', ').toLowerCase())}.</p>` : ''}</div></section>
   <section class="panel"><div class="panel-head"><h2>Based on</h2><button class="text-button" data-go="chart">Check against the note →</button></div><div class="card-body"><p class="summary-basis">${basis.map(b => escapeHtml(b)).join(' · ')}</p><p class="tool-hint">An estimate from the first 6 hours of information. It supports your assessment and does not replace it.</p></div></section>
   </div>`;
 }
+function driverRows(resp, rows) {
+  const comparisons = rows.map(row => ({...row, comparison: driverComparison(resp.probability, row.log_odds, resp.linear_predictor)}));
+  const maximum = Math.max(.001, ...comparisons.map(r => Math.abs(r.comparison?.points ?? 0)));
+  return comparisons.map(({label, imputed, comparison}) => {
+    const points = comparison?.points;
+    const change = comparison ? (points > 0 ? '+' : '') + points.toFixed(1) + ' pp' : 'Unavailable';
+    const reference = comparison ? 'Reference estimate ' + (comparison.reference * 100).toFixed(1) + '%' : '';
+    return `<div class="driver numeric-driver"><span>${escapeHtml(label)}<small>${reference}${imputed?' · median used':''}</small></span>
+      <div class="driver-bar" aria-hidden="true"><i class="${points>=0?'up':'down'}" style="width:${Math.abs(points||0)/maximum*100}%"></i></div>
+      <b>${change}</b></div>`;
+  }).join('');
+}
+const driverMethod = 'Each row compares the full estimate with the model estimate at that driver’s training mean, keeping all other inputs fixed. Differences are in percentage points (pp). Each comparison uses the full model, so the differences do not add up.';
 function driversMarkup(p) {
   const resp = p.prediction, ready = resp?.model_status === 'ready' && latestModelAssessment(p);
   if (!ready) return '<section class="panel"><div class="panel-head"><div><h2>Why this estimate</h2><p>What moved the estimate, from the model itself</p></div></div><div class="card-body"><p class="tool-hint" style="margin-top:0">Available once the chart is confirmed and scored.</p></div></section>';
   const rows = groupedDrivers(resp), max = Math.max(...rows.map(r => Math.abs(r.log_odds)), .0001), shown = rows.filter(r => Math.abs(r.log_odds) >= max * .04).slice(0, 8);
   const imputed = (resp.imputed || []).map(f => FEATURE_LABELS[f] || f);
-  return `<section class="panel"><div class="panel-head"><div><h2>Why this estimate</h2><p>Each input against the typical patient in the training data</p></div></div><div class="card-body">${shown.map(r => `<div class="driver"><span>${escapeHtml(r.label)}${r.imputed ? ' <small>unknown · median used</small>' : ''}</span><div class="driver-bar"><i class="${r.log_odds > 0 ? 'up' : 'down'}" style="width:${Math.max(3, Math.abs(r.log_odds) / max * 100)}%"></i></div><b class="${r.log_odds > 0 ? 'up' : 'down'}">${r.log_odds > 0 ? 'raises' : 'lowers'}</b></div>`).join('')}<p class="tool-hint">Bar length is the size of the input’s push on the estimate (log-odds). The four troponin terms are added together.</p>${imputed.length ? `<p class="time-alert">Not known, so the training median was used: ${escapeHtml(imputed.join(', '))}.</p>` : ''}${(resp.warnings || []).map(w => `<p class="time-alert">${escapeHtml(w)}</p>`).join('')}${scoreIsCurrent(p) ? '' : '<p class="time-alert">The chart has changed since this was scored.</p>'}</div></section>`;
+  return `<section class="panel"><div class="panel-head"><div><h2>Why this estimate</h2><p>Full model estimate · ${(resp.probability*100).toFixed(1)}%</p></div></div><div class="card-body">${driverRows(resp, shown)}<p class="tool-hint">${driverMethod} Troponin terms are compared together.</p>${imputed.length ? `<p class="time-alert">Not known, so the training median was used: ${escapeHtml(imputed.join(', '))}.</p>` : ''}${(resp.warnings || []).map(w => `<p class="time-alert">${escapeHtml(w)}</p>`).join('')}${scoreIsCurrent(p) ? '' : '<p class="time-alert">The chart has changed since this was scored.</p>'}</div></section>`;
 }
 
 function voiceHandoverMarkup(p) {

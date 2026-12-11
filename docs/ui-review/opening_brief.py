@@ -16,6 +16,7 @@ with sync_playwright() as pw:
             errors = []
             page.on('pageerror', lambda error: errors.append(str(error)))
             page.goto(f'http://127.0.0.1:{port}')
+            page.locator('#directoryRows [data-patient="shah-demo"]').click()
             page.wait_for_function("typeof current === 'function' && current()?.extraction")
             page.locator('#askClinicalQuestion').click()
             page.locator('#inputForm .review-foot button').click()
@@ -40,9 +41,10 @@ with sync_playwright() as pw:
                 assert page.evaluate("current().revision") == revision
                 output = page.locator('[data-voice=output]')
                 output.locator('details').first.wait_for()
-                page.locator('[data-voice=cancel]').click()
                 with page.expect_response(lambda r: r.url.endswith('/voice/answer'), timeout=120000) as scope:
-                    page.get_by_role('button', name='Check STEMI passage applicability').click()
+                    editor = page.locator('[data-voice=text]')
+                    editor.fill('Does the STEMI reperfusion passage apply to this patient?')
+                    editor.press('Enter')
                 assert scope.value.ok and 'unestablished' in scope.value.json()['items'][0]['text']
                 output.locator('details').last.locator('summary').click()
                 output.screenshot(path=out/'stemi-passage.png')

@@ -1,4 +1,15 @@
 'use strict';
+// Hold the other inputs fixed and set this centered logistic-model term to zero.
+function driverComparison(probability, contribution, logit) {
+  if (!Number.isFinite(probability) || !Number.isFinite(contribution)) return null;
+  if (!Number.isFinite(logit)) {
+    if (probability <= 0 || probability >= 1) return null;
+    logit = Math.log(probability / (1 - probability));
+  }
+  const full = 1 / (1 + Math.exp(-logit));
+  const reference = 1 / (1 + Math.exp(contribution - logit));
+  return {reference, points: 100 * (full - reference)};
+}
 const escapeHtml = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 function clinicalStorageKey(selection) {
   return selection === 'mock' ? 'six-hour-development-mock-v1' : 'six-hour-clinical-v1';

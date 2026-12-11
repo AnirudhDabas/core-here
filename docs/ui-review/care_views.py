@@ -84,7 +84,8 @@ with sync_playwright() as pw:
     nurse.screenshot(path=out/"nurse-handoff.png",full_page=True)
     if os.getenv("CARE_LIVE_UPDATE") == "1":
         physician.locator('[data-tab=summary]').click()
-        physician.locator('#openPhysicianVoice').click()
+        if not physician.locator('#physicianVoice').is_visible():
+            physician.locator('#openPhysicianVoice').click()
         physician.locator('[data-voice=text]').fill('Withdraw the 342 ng/L three-hour troponin result because it was filed under the wrong encounter.')
         physician.locator('[data-voice=submit]').click()
         physician.locator('[data-voice=apply]:visible, [data-voice=retry]:visible').first.wait_for(timeout=90000)
