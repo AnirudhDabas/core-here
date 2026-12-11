@@ -677,7 +677,7 @@
     window.scrollTo({ top: origin.y, behavior: 'instant' });
     (returnFocus?.isConnected
       ? returnFocus
-      : q(selectedId ? '.view-switch summary' : '.tour-link')
+      : q(selectedId ? '.desk-actions [data-start-guide]' : '.top-actions [data-start-guide]')
     )?.focus({ preventScroll: true });
     if (new URLSearchParams(location.search).has('tour')) {
       const url = new URL(location.href);
