@@ -167,6 +167,19 @@ def test_command_annotations_do_not_expand_the_plan(client, fake):
     assert client.post("/voice/interpret", json={**TURN, "transcript": "Show the troponin trend."}).status_code == 502
 
 
+def test_router_supplies_original_clinical_text_without_model_echo(client, fake):
+    text = "Correction: repeat troponin was 324 ng/L, sorry, 342 ng/L."
+    fake.chat.return_value = reply({"action": "clinical_update", "focus": "troponin_trend",
+                                  "target": "troponin_trend", "question": "", "candidate_ids": []})
+    result = client.post("/voice/interpret", json={**TURN, "transcript": text}).json()
+    assert result["plan"] == {"action": "clinical_update", "exact_update_text": text, "focus": "troponin_trend"}
+    text = "Could his kidney disease explain the troponin?"
+    fake.chat.return_value = reply({"action": "clinical_question", "reason": "Question about existing findings.",
+                                  "target": "overview"})
+    result = client.post("/voice/interpret", json={**TURN, "transcript": text}).json()
+    assert result["plan"] == {"action": "clinical_question", "question": text, "focus": None}
+
+
 @pytest.mark.parametrize("utterance", [
     "What if his repeat troponin were normal", "Could his kidney disease explain the elevated troponin?",
 ])
@@ -188,6 +201,8 @@ def test_changes_require_exact_text_and_ambiguous_references_require_selection(c
     res = client.post("/voice/interpret", json={**TURN, "transcript": "Change that to 324",
                                                "observations": [{"id": "lab-1", "label": "Repeat troponin"}]})
     assert res.json()["plan"]["candidate_ids"] == ["lab-1"]
+    assert res.json()["model"] is None
+    fake.chat.assert_awaited_once()
 
 
 def test_orders_cannot_become_chart_mutations(client, fake):

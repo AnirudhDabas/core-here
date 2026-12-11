@@ -58,8 +58,8 @@ code{font-family:ui-monospace,Menlo,monospace;font-size:.92em;background:#f0f3ef
 .summary-reason{font-size:14px;color:var(--muted);margin:0}
 .summary-next{display:flex;justify-content:space-between;align-items:center;gap:18px;background:var(--mid-bg);border:1px solid #f0dfb8;border-radius:var(--r);padding:14px 18px}
 .summary-next strong{font-size:13px}.summary-next p{font-size:12px;margin:2px 0 0;color:#6b5a36}
-.summary-estimate{padding:24px 26px}.summary-estimate.stale{opacity:.6}
-.summary-number{font-size:64px;font-weight:600;letter-spacing:-2px;line-height:1.05;margin:8px 0 6px;display:flex;align-items:center;gap:16px}
+.summary-estimate{padding:30px 32px}.summary-estimate.stale{opacity:.6}
+.summary-number{font-size:clamp(40px,4.8vw,64px);font-weight:600;letter-spacing:-2px;line-height:1.05;margin:8px 0 6px;display:flex;align-items:center;gap:16px}
 .summary-number.high{color:var(--high)}.summary-number.intermediate{color:var(--mid)}.summary-number.low{color:var(--low)}
 .summary-number .badge{letter-spacing:0;font-size:12px}
 .summary-compare{font-size:14px;margin:0}.summary-compare strong{font-size:16px}

@@ -70,6 +70,7 @@ export function mountVoicePanel(host, workspace) {
           <meter aria-label="Microphone input level" min="0" max="1" data-voice="meter" hidden></meter>
           <span data-voice="duration" hidden></span>
         </div>
+        <p class="tool-hint" data-voice="selection" hidden></p>
         <p role="status" aria-live="polite" data-voice="status"></p>
         <audio controls data-voice="replay" hidden></audio>
         <label>Transcript or typed input<textarea data-voice="text" rows="3" maxlength="4000"></textarea></label>
@@ -96,6 +97,11 @@ export function mountVoicePanel(host, workspace) {
     }
     const current = workspace.readCase();
     get('case').textContent = current?.name ?? current?.id ?? 'Select a case';
+    const selected = current?.observations.find(item => item.fact_id === current.selected_observation_id);
+    const selection = get('selection');
+    selection.hidden = !selected;
+    selection.textContent = selected ? `Selected troponin · ${selected.value} ${selected.unit}${
+      selected.taken_at == null ? '' : ` · collected at ${selected.taken_at} h`}` : '';
     get('record').disabled = !current || PROCESSING_AUDIO.has(phase) || phase === 'applying' ||
       phase === 'awaiting_review';
     const recording = phase === 'recording';
