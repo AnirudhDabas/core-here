@@ -275,3 +275,27 @@
 }
 
 #workspace-guide .guide-script {color:#e9e7d3;font:12px "Segoe UI",sans-serif;text-underline-offset:3px;margin-right:4px}
+.tour-launch {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 40px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 8px;
+  background: #235542;
+  color: white;
+  font: inherit;
+  font-weight: 650;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.tour-launch:hover { background: #183e30; }
+.tour-launch:focus-visible { outline: 3px solid #608970; outline-offset: 2px; }
+.tour-launch span { font-size: .8em; }
+@media (max-width: 520px) {
+  .desk-bar:has(.tour-launch) { height: auto; min-height: 51px; flex-wrap: wrap; gap: 4px 12px; padding-block: 4px; }
+  .desk-actions:has(.tour-launch) { margin-left: auto; }
+  .tour-launch { min-height: 44px; padding-inline: 10px; }
+}

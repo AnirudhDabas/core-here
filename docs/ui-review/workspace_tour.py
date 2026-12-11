@@ -18,7 +18,7 @@ with sync_playwright() as pw:
         p.on("pageerror", lambda error: errors.append(str(error)))
         p.goto(base if width==1366 else base+"/?tour=1")
         if width==1366:
-            p.get_by_role('link',name='Guided demo').click()
+            p.get_by_role('button',name='Start tour').click()
         guide=p.locator("#workspace-guide")
         guide.get_by_role("heading",name="Prepare Shah’s chart").wait_for()
         assert not p.evaluate("current().confirmed")
@@ -95,7 +95,7 @@ with sync_playwright() as pw:
         guide.get_by_role('button',name='Finish').click()
         assert guide.count()==0 and p.locator('.guide-workspace').count()==0
         assert p.locator('#directoryRows').is_visible()
-        p.get_by_role('link',name='Guided demo').click()
+        p.get_by_role('button',name='Start tour').click()
         p.keyboard.press('ArrowRight')
         p.keyboard.press('ArrowLeft')
         assert guide.locator('.guide-count').inner_text()=='01 / 16'
@@ -107,6 +107,17 @@ with sync_playwright() as pw:
             assert "percentage points" not in p.locator(".cutoff-change").inner_text()
         p.keyboard.press('Escape')
         assert guide.count()==0
+        # A teammate can also launch the tour from another chart and return to it.
+        p.locator('#directoryRows [data-patient]').last.click()
+        origin=p.evaluate('current().id')
+        launch=p.get_by_role('button', name='Start tour')
+        bounds=launch.bounding_box()
+        assert bounds and bounds['x'] >= 0 and bounds['x'] + bounds['width'] <= width
+        launch.click()
+        guide.locator('.guide-count').wait_for()
+        p.keyboard.press('Escape')
+        assert p.evaluate('current().id') == origin
+        assert launch.evaluate('button => button === document.activeElement')
         assert not errors, errors
         p.close()
     # A missing feature must leave the presentation controls usable.

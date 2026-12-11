@@ -17,6 +17,8 @@ Open a case and use the workspace menu in its top bar. **Patient view** explains
 
 ## Open the physician copilot preview
 
+**To present the five-minute tour**, pull the latest `main` and start Dil on your computer using the setup below. Open the address printed by the server and choose **▶ Start tour** at the top of **My patients** or any physician chart. On a fresh session, review and confirm Shah’s chart, then choose **Begin tour**. Use the arrow keys or the on-screen controls to advance. Escape returns you to the workspace you opened it from.
+
 On Windows, after installing the environment below, run `./start-preview.ps1` from PowerShell and open http://127.0.0.1:8128. This starts the team's illustrative model in development mode. Open Mr. Shah’s chart, review the extracted inputs, confirm them and return to Risk for the model percentage and signed contributions.
 
 The rail on desktop becomes a bottom dock on mobile. Open the motion-responsive ribbon or press Ctrl+K (⌘K on Mac) to speak or type. The microphone starts only after pressing Start recording. Under Evidence, tap a plotted measurement or use the selector to see its exact source. On supported touch devices, Demo tools includes an opt-in tilt response. Reduced-motion preferences freeze the ribbon and disable transitions.
