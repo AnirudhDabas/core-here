@@ -210,14 +210,15 @@ function careStatus(p, h) {
   const at = Date.parse(p.careStatus.at);
   const newer = visibleTroponins(p, h).some(o => p.seen && !p.seen.tropIds.includes(o.id)) || rosterFlag(p, h)?.kind === 'new';
   return {id: p.careStatus.id, manual: true, auto, newer,
-    why: `${p.careStatus.via ? 'Approved from ' + p.careStatus.via : 'Set by team'}${Number.isFinite(at) ? ' · ' + new Date(at).toLocaleTimeString([], {hour: 'numeric', minute: '2-digit'}) : ''}`};
+    note: p.careStatus.note || '',
+    why: `${p.careStatus.note ? p.careStatus.note + ' · ' : ''}${p.careStatus.via ? 'Approved from ' + p.careStatus.via : 'Set by team'}${Number.isFinite(at) ? ' · ' + new Date(at).toLocaleTimeString([], {hour: 'numeric', minute: '2-digit'}) : ''}`};
 }
-function setCareStatus(p, id, {via = null} = {}) {
+function setCareStatus(p, id, {via = null, note = '', probability} = {}) {
   if (!p) return;
   const h = elapsedHours(p), at = new Date(nowMs()).toISOString();
   if (id === 'auto') delete p.careStatus;
-  else p.careStatus = {id, at, ...(via ? {via} : {})};
-  p.careStatusLog = [...(p.careStatusLog || []), {id, auto: autoCareStatus(p, h).id, at, hour: h, ...(via ? {via} : {})}];
+  else p.careStatus = {id, at, ...(via ? {via} : {}), ...(note ? {note} : {})};
+  p.careStatusLog = [...(p.careStatusLog || []), {id, auto: autoCareStatus(p, h).id, at, hour: h, ...(via ? {via} : {}), ...(note ? {note} : {}), ...(Number.isFinite(probability) ? {probability} : {})}];
   persist();
 }
 const timeLabel = iso => { const t = Date.parse(iso); return Number.isFinite(t) ? new Date(t).toLocaleTimeString([], {hour: 'numeric', minute: '2-digit'}) : ''; };

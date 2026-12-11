@@ -96,9 +96,12 @@ function renderRisk(p) {
     <button class="copilot-stage" type="button" data-open-copilot aria-controls="physicianVoice"><copilot-ribbon></copilot-ribbon><span class="copilot-call"><i aria-hidden="true">∿</i> Ask the copilot <b aria-hidden="true">↗</b></span></button></div>
     <div id="explanation" hidden>${ready?driversMarkup(p):'<h3>Model availability</h3><p>'+escapeHtml(reason)+'</p>'}<button class="detail-link" data-go="chart">Inspect chart sources</button></div>
     ${p.confirmed && p.confirmedReviews?.at(-1)?.revision===p.revision ? revisionComparison(p) : ''}
+    ${ready?factorsMarkup(p,result):''}
     <div class="risk-support"><figure class="lab-figure"><figcaption><div><small class="micro">${p.confirmed?'Confirmed results':'Admission note'}</small><h3>Troponin trend</h3></div><span>ng/L</span></figcaption>
     ${trendPlot(series)||'<p>No timed results available.</p>'}<button class="detail-link" data-go="overtime">Explore measurements <span aria-hidden="true">→</span></button></figure>
-    <section class="next-review"><div><small class="micro">Physician review</small><h3>${p.confirmed?reviewTitle:'Verify admission findings'}</h3></div><p>${p.confirmed?'Inspect the evidence, supporting passages and questions for review.':'Review the source findings and confirm the inputs for scoring.'}</p><button class="review-action" data-go="${p.confirmed?'assessment':'chart'}">${p.confirmed?'Open review':'Review chart'} <span aria-hidden="true">→</span></button></section></div>`;
+    <section class="next-review"><div><small class="micro">Physician review</small><h3>${p.confirmed?reviewTitle:'Verify admission findings'}</h3></div><p>${p.confirmed?'Inspect the evidence, supporting passages and questions for review.':'Review the source findings and confirm the inputs for scoring.'}</p><button class="review-action" data-go="${p.confirmed?'assessment':'chart'}">${p.confirmed?'Open review':'Review chart'} <span aria-hidden="true">→</span></button></section></div>
+    ${practiceMarkup(p)}`;
+  bindPractice(p);
   $('#askClinicalQuestion').onclick=()=>p.confirmed ? askWorkspaceQuestion(p,question) : setTab('chart');
   $('[data-open-copilot]').onclick=()=>$('#openPhysicianVoice').click();
   const explain=$('#explain'), detail=$('#explanation');
