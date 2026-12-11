@@ -461,9 +461,9 @@
       currentStep = {
         ...currentStep,
         page: null,
-        tab: 'assessment',
+        tab: 'history',
         action: null,
-        target: '#voiceAssessment, .review-surface',
+        target: '#voiceAssessment',
         text: 'This is the live assessment for the edited chart. Check its revision and refresh status, then inspect the remaining questions.',
       };
     }
