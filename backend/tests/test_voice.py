@@ -318,6 +318,7 @@ def test_answer_uses_topic_query_and_real_retrieved_ids(client, fake, monkeypatc
     page = {"url": "https://ccs.ca/review", "text": "A long synthetic excerpt. " * 12}
     retrieve = AsyncMock(return_value=[page])
     monkeypatch.setattr(voice_answer, "_search_pages", retrieve)
+    monkeypatch.setattr(evidence, "exa_configured", lambda: True)
     candidates, _ = evidence.passage_candidates([page])
     rank = SimpleNamespace(results=[SimpleNamespace(index=0, relevance_score=0.9)])
     pid = evidence.ranked_passages(rank, candidates, 1)[0].id
@@ -325,6 +326,7 @@ def test_answer_uses_topic_query_and_real_retrieved_ids(client, fake, monkeypatc
     fake.chat.return_value = reply({"items": [
         {"kind": "answer", "text": "Fictional grounded response", "fact_ids": ["ckd"], "passage_ids": [pid]},
         {"kind": "clinician_review", "text": "Unknown citation", "fact_ids": [], "passage_ids": ["fake"]},
+        {"kind": "uncertainty", "text": "There is a 20% risk.", "fact_ids": ["ckd"], "passage_ids": [pid]},
     ]})
     res = client.post("/voice/answer", json={**TURN, "facts": [fact("ckd", "ckd", "CKD")],
                                             "question": "Could PATIENT_IDENTIFIER's kidney disease explain the troponin?"})
@@ -333,3 +335,32 @@ def test_answer_uses_topic_query_and_real_retrieved_ids(client, fake, monkeypatc
     assert [p["url"] for p in res.json()["passages"]] == [page["url"]]
     assert len(res.json()["items"]) == 1
     assert res.json()["status"] == "draft_for_clinician_review"
+    assert res.json()["retrieval_mode"] == "exa"
+
+
+def test_linked_guideline_fallback_has_labeled_real_source(client, fake, monkeypatch):
+    from backend import evidence
+    from backend.voice_guideline import ARTICLE_URL, linked_guideline_pages
+
+    monkeypatch.setattr(evidence, "exa_configured", lambda: False)
+    exa = AsyncMock(side_effect=AssertionError("no Exa call expected"))
+    monkeypatch.setattr(voice_answer, "_search_pages", exa)
+    question = "Could kidney disease explain the elevated troponin?"
+    candidates, _ = evidence.passage_candidates(linked_guideline_pages(question))
+    rank = SimpleNamespace(results=[SimpleNamespace(index=0, relevance_score=0.9)])
+    pid = evidence.ranked_passages(rank, candidates, 1)[0].id
+    fake.rerank.return_value = rank
+    fake.chat.return_value = reply({"items": [{"kind": "answer", "text": "Fictional draft.",
+                                               "fact_ids": ["ckd"], "passage_ids": [pid]}]})
+    res = client.post("/voice/answer", json={**TURN, "question": question, "facts": [fact("ckd", "ckd", "CKD")]})
+    assert res.status_code == 200
+    answer = res.json()
+    assert answer["retrieval_mode"] == "linked_guideline" and answer["passages"][0]["url"] == ARTICLE_URL
+    assert "elevations in hs-cTn" in answer["passages"][0]["text"]
+    assert answer["items"][0]["fact_ids"] == ["ckd"]
+    exa.assert_not_awaited()
+
+    unavailable = client.post("/voice/answer", json={**TURN, "question": "What should I know about COPD?", "facts": []})
+    assert unavailable.status_code == 503
+    assert unavailable.json()["detail"]["code"] == "evidence_unconfigured"
+    fake.chat.assert_awaited_once()

@@ -24,25 +24,26 @@ function fixture() {
 
 function harness(patient) {
   const button = {attrs: {}, setAttribute(name, value) { this.attrs[name] = value; }};
+  const persistent = {attrs: {}, setAttribute(name, value) { this.attrs[name] = value; }};
   const slot = {append(node) { this.node = node; }};
   const lifecycle = {mounts: 0, destroy: 0, persists: 0};
   const fakePanel = {mountVoicePanel: (_host, options) => {
     lifecycle.mounts++;
     lifecycle.options = options;
-    return {destroy: () => { lifecycle.destroy++; }, caseChanged() {}};
+    return {destroy: () => { lifecycle.destroy++; }, caseChanged() {}, focusRecord() {}};
   }};
   const fakeRefresh = {createVoiceRefresh: () => ({refresh() {}})};
   const ctx = createContext({
-    document: {createElement: () => ({})}, crypto, structuredClone, Map, WeakMap,
-    $: id => ({'#openPhysicianVoice': button, '#physicianVoiceSlot': slot}[id]),
-    busy: new Map(), chartSelection: new Map(), activeTab: 'scribe', patient,
+    document: {createElement: () => ({scrollIntoView() {}})}, crypto, structuredClone, Map, WeakMap,
+    $: id => ({'#openPhysicianVoice': button, '#workspaceVoiceToggle': persistent, '#physicianVoiceSlot': slot}[id]),
+    busy: new Map(), chartSelection: new Map(), activeTab: 'scribe', workspaceModelStatus: 'pending', patient,
     current: () => ctx.patient,
     patients: [patient], factsOf: p => p.extraction.facts,
     persist: () => { lifecycle.persists++; }, fakePanel, fakeRefresh,
   });
   runInContext(workspaceSource.replace("import('./voice-panel.mjs')", 'Promise.resolve(fakePanel)')
     .replace("import('./voice-refresh.mjs')", 'Promise.resolve(fakeRefresh)'), ctx);
-  return {ctx, button, slot, lifecycle};
+  return {ctx, button, persistent, slot, lifecycle};
 }
 
 test('Visit Scribe mounts physician voice, keeps it for same-patient tab changes, and discards it when leaving', async () => {
@@ -57,6 +58,25 @@ test('Visit Scribe mounts physician voice, keeps it for same-patient tab changes
   assert.equal(h.lifecycle.mounts, 1);
   runInContext('syncWorkspaceVoice(null)', h.ctx);
   assert.equal(h.lifecycle.destroy, 1);
+});
+
+test('the pinned voice control mounts a fresh turn for the new patient', async () => {
+  const first = fixture(), h = harness(first);
+  const second = {...fixture(), id: 'okafor-variant', name: 'Ms. Okafor'};
+  runInContext('syncWorkspaceVoice(patient)', h.ctx);
+  await new Promise(resolve => setImmediate(resolve));
+  h.ctx.patient = second;
+  runInContext("activeTab = 'assessment'; syncWorkspaceVoice(patient);", h.ctx);
+  assert.equal(h.lifecycle.destroy, 1);
+  assert.equal(h.persistent.hidden, false);
+  assert.equal(h.persistent.attrs['aria-expanded'], 'false');
+  h.persistent.onclick();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(h.lifecycle.mounts, 2);
+  assert.equal(h.lifecycle.options.readCase().name, 'Ms. Okafor');
+  assert.equal(h.persistent.attrs['aria-expanded'], 'true');
+  runInContext('syncWorkspaceVoice(null)', h.ctx);
+  assert.equal(h.persistent.hidden, true);
 });
 
 test('applying a reviewed ECG comparison updates the existing chart and keeps unrelated measurements', () => {
@@ -94,4 +114,23 @@ test('missing approved model hides a previously cached model estimate', () => {
   assert.equal(runInContext('latestModelAssessment(patient)', ctx), null);
   assert.equal(runInContext('latestTemporalAssessment(patient)', ctx), null);
   assert.equal(runInContext('riskStateText(patient)[0]', ctx), 'Prediction unavailable');
+});
+
+test('unknown or late lab availability is not inferred for scoring', () => {
+  const patient = fixture();
+  patient.id = 'other-case';
+  patient.extraction.facts = [
+    {id: 'late', field: 'troponin', status: 'present', value: '100', unit: 'ng/L',
+      observed_time: '2 hours', source_text: 'Troponin 100 ng/L collected at 2 hours and reported at 8 hours.'},
+    {id: 'unknown', field: 'troponin', status: 'present', value: '200', unit: 'ng/L',
+      observed_time: '3 hours', source_text: 'Troponin 200 ng/L collected at 3 hours.'},
+    {id: 'inside', field: 'troponin', status: 'present', value: '300', unit: 'ng/L',
+      observed_time: '4 hours', source_text: 'Troponin 300 ng/L collected at 4 hours and reported at 6 hours.'},
+  ];
+  const ctx = createContext({patient, workspaceModelStatus: 'pending'});
+  runInContext(chartSource, ctx);
+  runInContext('buildTemporal(patient)', ctx);
+  assert.equal(patient.temporal.observations.find(o => o.factId === 'late').availableAt, 8);
+  assert.equal(patient.temporal.observations.find(o => o.factId === 'unknown').availableAt, null);
+  assert.equal(runInContext('troponinObservations(patient).map(o => o.value).join(",")', ctx), '300');
 });

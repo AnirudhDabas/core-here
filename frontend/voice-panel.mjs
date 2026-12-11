@@ -7,6 +7,7 @@ const LABELS = {
   proposing: 'Checking proposed facts…', answering: 'Looking for supporting evidence…',
   awaiting_review: 'Review the proposed changes', applied: 'Facts updated. Assessment refresh is separate.',
   applying: 'Applying reviewed changes…', complete: 'Opened the requested view.', answered: 'Draft for clinician review.',
+  editing: 'Edit the full transcript, then interpret it again.',
 };
 const PROCESSING_AUDIO = new Set(['requesting_microphone', 'recording', 'encoding', 'transcribing']);
 
@@ -17,6 +18,9 @@ function element(name, text) {
 }
 
 function showAnswer(container, answer) {
+  container.append(element('p', answer.retrieval_mode === 'linked_guideline'
+    ? 'On-file excerpts from the 2022 ACC pathway.'
+    : 'Sources retrieved by evidence search.'));
   const sources = new Map(answer.passages.map(passage => [passage.id, passage]));
   const facts = new Map(answer.facts.map(fact => [fact.id, fact]));
   for (const item of answer.items) {
@@ -72,7 +76,10 @@ export function mountVoicePanel(host, workspace) {
         <button type="button" class="button" data-voice="submit">Interpret text</button>
         <button type="button" class="button" data-voice="retry" hidden>Retry</button>
         <div data-voice="output"></div>
-        <button type="button" class="button primary" data-voice="apply" hidden>Apply update</button>
+        <div class="voice-toolbar">
+          <button type="button" class="button primary" data-voice="apply" hidden>Apply update</button>
+          <button type="button" class="button" data-voice="edit" hidden>Edit transcript</button>
+        </div>
       </div>
     </section>`;
   const get = name => host.querySelector('[data-voice="' + name + '"]');
@@ -82,6 +89,11 @@ export function mountVoicePanel(host, workspace) {
 
   function paint(turn) {
     const phase = turn?.status;
+    if (phase === 'recording') {
+      get('meter').value = Math.min(1, (turn.meter?.level ?? 0) * 4);
+      get('duration').textContent = Math.floor(turn.meter?.seconds ?? 0) + ' s';
+      if (lastStatus === phase) return;
+    }
     const current = workspace.readCase();
     get('case').textContent = current?.name ?? current?.id ?? 'Select a case';
     get('record').disabled = !current || PROCESSING_AUDIO.has(phase) || phase === 'applying' ||
@@ -90,14 +102,13 @@ export function mountVoicePanel(host, workspace) {
     get('stop').hidden = !recording;
     get('meter').hidden = !recording;
     get('duration').hidden = !recording;
-    if (recording) {
-      get('meter').value = Math.min(1, (turn.meter?.level ?? 0) * 4);
-      get('duration').textContent = Math.floor(turn.meter?.seconds ?? 0) + ' s';
-    }
     get('cancel').hidden = !turn;
     get('cancel').textContent = ['awaiting_review', 'editing', 'clarifying'].includes(phase) ? 'Discard' : 'Cancel';
     const status = get('status');
-    const message = turn?.error ?? turn?.message ?? LABELS[phase] ?? '';
+    const appliedStatus = {refreshing: 'Facts updated. Refreshing the assessment…',
+      draft: 'Facts updated. A handover draft is ready for clinician review.',
+      error: 'Facts updated. Assessment refresh failed; retry from MI assessment.'}[current?.assessment?.status];
+    const message = turn?.error ?? turn?.message ?? (phase === 'applied' ? appliedStatus : null) ?? LABELS[phase] ?? '';
     if (status.textContent !== message) status.textContent = message;
     const replay = get('replay');
     if (turn?.replay_url && replay.getAttribute('src') !== turn.replay_url) replay.src = turn.replay_url;
@@ -116,9 +127,13 @@ export function mountVoicePanel(host, workspace) {
     if (retry.disabled) retryTimer = setTimeout(() => { retry.disabled = false; }, turn.retry_at - Date.now());
     const apply = get('apply');
     apply.hidden = phase !== 'awaiting_review';
+    get('edit').hidden = !['awaiting_review', 'clarifying', 'answered', 'error'].includes(phase) || !turn.transcript;
     const output = get('output');
     output.replaceChildren();
     if (phase === 'awaiting_review') {
+      if (current?.model_available === false) {
+        output.append(element('p', 'Applying updates this chart and its handover. Prediction is currently unavailable.'));
+      }
       for (const operation of turn.proposal.operations) {
         const after = operation.after;
         const describe = fact => fact ? [fact.value || fact.status, fact.unit, fact.observed_time].filter(Boolean).join(' · ') : 'No existing fact';
@@ -126,6 +141,10 @@ export function mountVoicePanel(host, workspace) {
         card.append(element('h4', after.field.replaceAll('_', ' ')),
           element('p', describe(operation.before) + ' → ' + describe(after)),
           element('p', operation.reason), element('blockquote', after.source_text));
+        if (after.field === 'troponin' && operation.kind === 'add_fact') {
+          const time = value => Number.isFinite(value) ? value + ' h after presentation' : 'Not stated';
+          card.append(element('p', 'Collected · ' + time(operation.taken_at) + ' | Available · ' + time(operation.available_at)));
+        }
         output.append(card);
       }
       if (lastStatus !== phase) apply.focus();
@@ -138,15 +157,28 @@ export function mountVoicePanel(host, workspace) {
   }
 
   const controller = new VoiceController({...workspace, onState: paint});
+  const discard = () => {
+    const wasApplied = controller.turn?.status === 'applied';
+    controller.cancel();
+    get('status').textContent = wasApplied ? 'Reviewed update saved.' : 'Voice turn discarded.';
+    get('record').focus();
+  };
   const keys = event => {
-    if (event.key === 'Escape' && controller.turn) controller.cancel();
+    if (event.key === 'Escape' && controller.turn && !document.querySelector('dialog[open]')) {
+      event.preventDefault();
+      discard();
+    }
   };
   document.addEventListener('keydown', keys);
   get('record').onclick = () => { void controller.record(); };
   get('stop').onclick = () => { void controller.stop(); };
-  get('cancel').onclick = () => controller.cancel();
+  get('cancel').onclick = discard;
   get('retry').onclick = () => { void controller.retry(); };
   get('apply').onclick = () => controller.apply();
+  get('edit').onclick = () => {
+    controller.edit(input.value);
+    input.focus();
+  };
   input.oninput = () => {
     if (controller.turn) controller.edit(input.value);
   };
@@ -157,6 +189,7 @@ export function mountVoicePanel(host, workspace) {
   void voiceClient.config().then(config => { controller.recorder.maxSeconds = config.max_seconds; }).catch(() => {});
   paint(null);
   return {
+    focusRecord() { get('record').focus(); },
     caseChanged() {
       controller.caseChanged();
       paint(controller.turn);

@@ -47,7 +47,7 @@ function voiceHandoverMarkup(p) {
   const draft = p.voiceAssessment;
   let body = '<p>Confirmed voice updates refresh the clinician handover here.</p>';
   if (draft?.case_revision === p.revision) {
-    if (draft.status === 'refreshing') body = '<p role="status">Facts updated. Refreshing the handover…</p>';
+    if (draft.status === 'refreshing') body = '<p role="status">Facts updated. Refreshing the handover…</p><button type="button" class="button small" id="cancelVoiceHandover">Cancel refresh</button>';
     if (draft.status === 'error' || draft.status === 'cancelled') {
       body = `<p>${escapeHtml(draft.error ?? 'Handover refresh was cancelled.')}</p><button type="button" class="button small" id="retryVoiceHandover">Retry handover</button>`;
     }
@@ -72,6 +72,7 @@ function renderAssessment(p) {
   $('#recordOwn').onclick = () => { setTab('overtime'); openTemporalEntry(p, 'assessment'); };
   $('#patientContent .workspace-grid > .stack').insertAdjacentHTML('beforeend', voiceHandoverMarkup(p));
   if ($('#retryVoiceHandover')) $('#retryVoiceHandover').onclick = () => retryVoiceAssessment(p);
+  if ($('#cancelVoiceHandover')) $('#cancelVoiceHandover').onclick = () => cancelVoiceAssessment(p);
   $('#reviewAssessment').onclick = () => { if (!$('#reviewCheck').checked) { toast('Confirm the review checkbox first.'); return; } if (!p.confirmed) return; p.reviewedRevision = p.revision; persist(); render(); toast('Workspace reviewed.'); };
   $('#completeEncounter').onclick = () => { if (p.reviewedRevision !== p.revision || !p.notes.length) return; p.completed = true; persist(); render(); toast('Encounter saved to ' + p.name + '’s local record.'); };
 }

@@ -123,6 +123,25 @@ test('an answer cannot commit facts or run a prediction', async () => {
   assert.equal(h.refreshes(), 0);
 });
 
+test('discarding a proposal request fences its late response and Apply', async () => {
+  let release;
+  const h = controllerHarness({
+    async interpret(body) { return {...body, plan: {action: 'clinical_update', exact_update_text: body.transcript}}; },
+    propose(body) { return new Promise(resolve => { release = () => resolve(proposal(body, body.transcript)); }); },
+  });
+  const turn = h.controller.type(comparison);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(h.controller.turn.status, 'proposing');
+  h.controller.cancel();
+  release();
+  await turn;
+  h.controller.apply();
+  assert.equal(h.controller.turn, null);
+  assert.deepEqual(h.current().facts, [before]);
+  assert.equal(h.commits(), 0);
+  assert.equal(h.refreshes(), 0);
+});
+
 test('only the latest analysis for the confirmed revision may install prediction or draft', async () => {
   let snapshot = seedCase(), sequence = 0;
   const responses = [];
@@ -164,6 +183,7 @@ test('cancelling a refresh keeps confirmed facts and leaves an explicit retry st
   await request;
   assert.equal(snapshot.prediction.status, 'cancelled');
   assert.equal(snapshot.assessment.retryable, true);
+  assert.equal(snapshot.assessment.case_revision, 4);
   assert.deepEqual(snapshot.facts, [before]);
   assert.equal(snapshot.revision, 4);
 });

@@ -37,6 +37,7 @@ function confirmedVoiceSnapshot(p) {
     facts: [...facts.values()], observations, can_update: p.confirmed && !busy.has(p.id),
     selected_observation_id: chartSelection.get(p.id) ?? null,
     model_overrides: p.modelOverrides ?? difference(),
+    model_available: workspaceModelStatus === 'ready',
     source_events: p.voiceSourceEvents, applied_proposal_ids: p.appliedVoiceProposals,
     prediction: p.prediction, assessment: p.voiceAssessment,
   };
@@ -150,6 +151,10 @@ function retryVoiceAssessment(p) {
   }).catch(() => toast('Voice refresh could not load. Try again.'));
 }
 
+function cancelVoiceAssessment(p) {
+  voiceRefresh?.cancel(p.id);
+}
+
 function loadVoiceWorkspace() {
   voiceModules ??= Promise.all([import('./voice-panel.mjs'), import('./voice-refresh.mjs')])
     .then(([panel, refresh]) => {
@@ -166,6 +171,14 @@ function loadVoiceWorkspace() {
 }
 
 function syncWorkspaceVoice(p) {
+  const persistentButton = $('#workspaceVoiceToggle');
+  if (persistentButton) {
+    persistentButton.hidden = !p;
+    if (!p) {
+      persistentButton.onclick = null;
+      persistentButton.setAttribute('aria-expanded', 'false');
+    }
+  }
   if (voiceWorkspace?.patient !== p) {
     voiceWorkspace?.panel?.destroy();
     voiceWorkspace = p ? {patient: p, node: document.createElement('div'), open: activeTab === 'scribe'} : null;
@@ -175,16 +188,24 @@ function syncWorkspaceVoice(p) {
   const workspace = voiceWorkspace;
   if (activeTab === 'scribe' && workspace.lastTab !== 'scribe') workspace.open = true;
   workspace.lastTab = activeTab;
-  const button = $('#openPhysicianVoice');
-  button.setAttribute('aria-expanded', String(workspace.open));
-  button.onclick = () => {
+  const buttons = [$('#openPhysicianVoice'), persistentButton].filter(Boolean);
+  const toggle = () => {
     workspace.open = !workspace.open;
+    workspace.focusOnMount = workspace.open && !workspace.panel;
     if (!workspace.open) {
       workspace.panel?.destroy();
       workspace.panel = null;
     }
     syncWorkspaceVoice(p);
+    if (workspace.open) {
+      workspace.node.scrollIntoView({block: 'start'});
+      workspace.panel?.focusRecord?.();
+    }
   };
+  for (const button of buttons) {
+    button.setAttribute('aria-expanded', String(workspace.open));
+    button.onclick = toggle;
+  }
   $('#physicianVoiceSlot').append(workspace.node);
   workspace.node.hidden = !workspace.open;
   if (!workspace.open) return;
@@ -209,6 +230,10 @@ function syncWorkspaceVoice(p) {
         },
       },
     });
+    if (workspace.focusOnMount) {
+      workspace.focusOnMount = false;
+      workspace.panel.focusRecord();
+    }
   }).catch(() => {
     workspace.node.textContent = 'Voice controls could not load. Close and reopen the panel to retry.';
   }).finally(() => { workspace.loading = false; });

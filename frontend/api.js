@@ -1,8 +1,6 @@
 'use strict';
-/* Backend client and category settings. Loaded before every other script.
-   Served by the backend (http://localhost:8000/) the API is same-origin; opened as a file it
-   defaults to http://localhost:8000. Override with ?api=http://host:port */
-const API = (new URLSearchParams(location.search).get('api') || (location.protocol.startsWith('http') ? location.origin : 'http://localhost:8000')).replace(/\/$/, '');
+/* Backend client and category settings. Serve the workspace from the same origin as its API. */
+const API = location.protocol.startsWith('http') ? location.origin : 'http://localhost:8000';
 
 async function api(path, body) {
   let r;

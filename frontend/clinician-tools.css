@@ -5,3 +5,8 @@
 #physicianVoice:not([hidden]){margin-bottom:16px}
 #physicianVoice [data-voice="text"]{margin:6px 0 10px;width:100%}
 #physicianVoice [data-voice="output"] blockquote{margin:8px 0;padding-left:12px;border-left:2px solid currentColor}
+body:has(#workspaceVoiceToggle:not([hidden])) .topbar{position:sticky;top:0;z-index:20}
+#physicianVoice{scroll-margin-top:90px}
+#physicianVoice .voice-toolbar{align-items:center}
+#physicianVoice [data-voice="output"]:not(:empty){margin:12px 0}
+@media(max-width:600px){.topbar:has(#workspaceVoiceToggle:not([hidden])) .prototype{display:none}}

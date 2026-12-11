@@ -207,7 +207,9 @@ async def extract_proposal(body: ProposalRequest, client, started: float) -> Pro
                 operations.append(FactOperation(kind="replace_fact", fact_id=selected.id, before=selected, after=after,
                                                 reason="Corrects the selected result, retaining its recorded unit and time."))
             return _proposal(body, operations, [], started)
-    reply = await client.chat(**extraction_request(body.transcript))
+    request = extraction_request(body.transcript)
+    request["thinking"] = {"type": "enabled", "token_budget": 1800}
+    reply = await client.chat(**request)
     try:
         drafts = DraftList.model_validate_json(response_text(reply))
     except (ValueError, RuntimeError):

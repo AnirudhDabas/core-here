@@ -78,13 +78,12 @@ uv pip install --python .venv/bin/python -r requirements.txt
 - **Exa key (optional):** `EXA_API_KEY=...` in `.env` turns on evidence search.
 - **Endpoints:** `GET /health`, `POST /predict`, `POST /extract`, `POST /update`, `POST /evidence/search` (Exa search on an allow-list of guideline and journal sites, reranked by Cohere), `POST /review/draft` (Cohere drafts review items that cite facts and passages). Request and response schemas are at `http://localhost:8000/docs`.
 - **Uncertainty interval:** `/predict` returns `interval` only when the model file has a `bootstrap` section (refit coefficients exported by the notebook). Without it, `interval` is null.
-- **Tests:** `.venv/bin/python -m pytest` (three tests call Cohere for real; add `-k "not live"` to skip them).
+- **Tests:** `.venv/bin/python -m pytest -k "not live"` runs the offline backend checks.
 
-The backend also serves the UI: open `http://localhost:8000/` once it is running. The page can still be opened as a file (`open frontend/index.html`); it then looks for the backend at `http://localhost:8000`, or wherever `?api=http://host:port` points.
+Open the physician workspace at `http://localhost:8000/` after the backend starts. The workspace uses the API on the same origin.
 
-- The probability and the "Why this estimate" list come from `POST /predict`. A tag beside the probability says **Live model** when they do. If the backend is not running or the model file is missing, the page shows an illustrative number and the tag says so.
-- **Extract with Cohere** on the Patient chart tab sends the admission note to `POST /extract` and re-scores with the facts it returns.
-- The copilot answers, scribe transcript and patient view are still scripted in the page.
+- When the approved model artifact is loaded, the estimate and **Why this estimate** use the local model. Otherwise the workspace shows **Prediction unavailable**.
+- **Pull chart & extract facts** on **Chart & sources** reads the supplied note through Cohere. Review the proposed inputs, then choose **Confirm chart & score** to confirm this case for voice questions and updates.
 
 ### Chart history and the context layer
 
@@ -98,15 +97,15 @@ Past chart records reach the app as FHIR resources through an MCP server, and ar
 
 ### Physician voice modules
 
-Open a patient and choose **Physician voice** beside **Continue encounter**, or open **Visit Scribe**. Choose **Record with microphone** and then **Stop**, or type into the same transcript field. The FHIR/MCP chart stays read-only. Voice proposals change the current case only after **Apply update**.
+Open a patient and choose **Physician voice** in the pinned toolbar or beside **Continue encounter**. **Visit Scribe** also opens the same panel. Choose **Record with microphone** and then **Stop**, or type into the same transcript field. Escape and **Discard** end the turn. The FHIR/MCP chart stays read-only. Voice proposals change the current case only after **Apply update**.
 
 - Serve the app from localhost in Edge or Chrome for microphone permission. The recorder uses the browser's audio APIs and sends mono 16 kHz PCM WAV, with no FFmpeg dependency.
-- Use the existing root `.env` key convention. `COHERE_TRANSCRIBE_MODEL` defaults to `cohere-transcribe-03-2026`. `COHERE_VOICE_ROUTER_MODEL` can select `north-internal-experimental` for evaluation. `COHERE_VOICE_ROUTER_FALLBACK_MODEL` defaults to the existing Command A+ model. Without an explicit router selection, voice uses the fallback model. `VOICE_MAX_SECONDS` optionally lowers the 45-second recording limit. Grounded answers also need `EXA_API_KEY`.
+- Use the existing root `.env` key convention. `COHERE_TRANSCRIBE_MODEL` defaults to `cohere-transcribe-03-2026`. `COHERE_VOICE_ROUTER_MODEL` can select `north-internal-experimental` for evaluation. `COHERE_VOICE_ROUTER_FALLBACK_MODEL` defaults to the existing Command A+ model. Without an explicit router selection, voice uses the fallback model. `VOICE_MAX_SECONDS` optionally lowers the 45-second recording limit. The troponin and kidney-disease demo question uses excerpts from the linked 2022 ACC pathway when `EXA_API_KEY` is absent. Cohere reranks the excerpts and drafts the cited answer. Questions outside those excerpts need broader source search.
 - The independent endpoints are `/voice/transcribe`, `/voice/interpret`, `/voice/propose`, `/voice/answer` and `/voice/predict`. The prediction endpoint accepts confirmed observations and their collection/availability times. It returns a null probability if the approved model is absent. The panel and controller are in `frontend/voice-*.mjs`.
 - Offline checks from the repo root are `.\.venv\Scripts\python.exe -m pytest -q -k "not live"` and `node --test frontend/tests/*.test.mjs`. These substitute external calls and microphone events. The ASR transport test exercises the installed Cohere SDK's multipart request against a fake server.
 - To compare live routers, configure the key, set `$env:VOICE_RUN_LIVE = "1"` and run `.\.venv\Scripts\python.exe -m pytest -q -s backend/tests/test_voice_live.py`. For the ASR check, set `VOICE_LIVE_WAV` to a WAV of an authorized fictional utterance and optionally `VOICE_LIVE_EXPECT` to pipe-separated critical terms. Review the transcript and critical facts on the actual demo microphone after the panel is mounted.
 
-The integration demo sequence is **Show me his troponin trend**, **Could his kidney disease explain the elevated troponin?**, then the fictional prior-ECG comparison from the voice spec. Open the supporting excerpt for the question, and review and apply only the comparison proposal. The intended case has both supplied troponins and uses the approved artifact when available.
+For the demo, open Mr. Shah and use **Chart & sources → Pull chart & extract facts → Confirm** before asking a case question or proposing an update. Say **Show me his troponin trend**, then **Could his kidney disease explain the elevated troponin?** Open the supporting excerpt. Say **We retrieved an ECG from twelve months ago. The same T-wave inversions and Q waves were already present**, review the comparison, and apply it once. The two original troponins stay in the chart and the handover refreshes separately. The estimate stays unavailable until an approved model artifact is loaded.
 
 ## Responsible use
 

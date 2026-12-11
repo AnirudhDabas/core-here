@@ -26,13 +26,37 @@ function sidebar(){
 function openPatient(id){view='patients';recentIds=[id,...recentIds.filter(x=>x!==id)];selectedId=id;activeTab=patients.find(p=>p.id===id)?.extraction?'summary':'chart';render();window.scrollTo(0,0);}
 function showPatients(){view='patients';selectedId=null;render();}
 function showSettings(){view='settings';selectedId=null;render();}
-function setTab(tab){activeTab=tab;render();}
+function setTab(tab) {
+  if (tab === activeTab) return;
+  const previous = $('.tabs .tab.active');
+  const scroll = previous?.parentElement.scrollLeft ?? 0;
+  const before = previous?.getBoundingClientRect();
+  const animate = before && !matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const transform = animate ? getComputedStyle(previous, '::before').transform : 'none';
+  const offset = transform === 'none' ? null : new DOMMatrixReadOnly(transform);
+  activeTab = tab;
+  render();
+  const next = $('.tabs .tab.active');
+  if (!next) return;
+  const tabs = next.parentElement;
+  tabs.scrollLeft = scroll;
+  const edge = next.getBoundingClientRect(), bounds = tabs.getBoundingClientRect();
+  if (edge.right > bounds.right) tabs.scrollLeft += edge.right - bounds.right + 5;
+  if (edge.left < bounds.left) tabs.scrollLeft -= bounds.left - edge.left + 5;
+  if (!animate) return;
+  const after = next.getBoundingClientRect();
+  if (!after.width) return;
+  next.style.setProperty('--tab-offset', (before.left + (offset?.e ?? 0) - after.left) + 'px');
+  next.style.setProperty('--tab-scale', String(before.width * (offset?.a ?? 1) / after.width));
+  next.classList.add('tab-arriving');
+  $('#patientContent').classList.add('panel-arriving');
+}
 function render(){sidebar(); if(!selectedId)syncWorkspaceVoice(null); if(view==='settings'){renderSettings();return;} if(!selectedId){$('#breadcrumb').innerHTML='Workspace <span>/</span> My patients';renderRoster();}else{const p=current();if(!p){showPatients();return;}$('#breadcrumb').innerHTML=`My patients <span>/</span> ${escapeHtml(p.name)}`;renderPatient(p);}}
 function renderRoster(){
  const high=patients.filter(p=>patientCategory(p)==='high').length,scored=patients.filter(p=>latestModelAssessment(p)).length,review=patients.filter(p=>p.reviewedRevision!==p.revision).length;
  $('#main').innerHTML=`<div class="page-heading"><div><p class="eyebrow">YOUR CARE WORKSPACE</p><h1>My patients</h1><p>A clear view of your patients. A focused space for every encounter.</p></div><button class="button primary" id="addPatient"><span class="plus" aria-hidden="true">+</span>Add patient</button></div>
  <section class="metrics" aria-label="Patient overview"><div class="metric"><span class="metric-label">Assigned patients</span><span class="metric-icon" aria-hidden="true">♧</span><div class="metric-number">${patients.length}</div><small>${scored} scored by the model</small></div><div class="metric alert"><span class="metric-label">High likelihood</span><span class="metric-icon" aria-hidden="true">↗</span><div class="metric-number">${high}</div><small>${cutoffs(.05)||settings.low?'By the cut-offs in Settings':'Cut-offs not set'}</small></div><div class="metric"><span class="metric-label">Awaiting review</span><span class="metric-icon" aria-hidden="true">◷</span><div class="metric-number">${review}</div><small>Current chart review</small></div><div class="metric"><span class="metric-label">Encounters saved</span><span class="metric-icon" aria-hidden="true">✓</span><div class="metric-number">${patients.filter(p=>p.completed).length}</div><small>Reviewed clinician notes</small></div></section>
- <section class="panel"><div class="panel-head"><div><h2>Patient directory</h2><p>Find a record and pick up where you left off.</p></div><span class="pill">My assigned patients</span></div><div class="toolbar"><label class="search"><span aria-hidden="true">⌕</span><input id="patientSearch" aria-label="Search patients by name, record ID, or location" placeholder="Search name, record ID, or location…" value="${escapeHtml(query)}"></label><div class="filter-group" role="group" aria-label="Filter patients">${[['all','All patients'],['high','High likelihood'],['review','Needs review']].map(([id,label])=>`<button class="filter ${filter===id?'active':''}" data-filter="${id}" aria-pressed="${filter===id}">${label}</button>`).join('')}</div></div><div id="directoryRows"></div><div class="table-foot"><span id="resultCount"></span><span>Estimates from the model on each confirmed chart</span></div></section>
+ <section class="panel"><div class="panel-head"><div><h2>Patient directory</h2><p>Find a record and pick up where you left off.</p></div><span class="pill">My assigned patients</span></div><div class="toolbar"><label class="search"><span class="search-lens" aria-hidden="true"></span><input type="search" id="patientSearch" aria-label="Search patients by name, record ID, or location" placeholder="Search name, record ID, or location…" value="${escapeHtml(query)}"><kbd aria-hidden="true">/</kbd></label><div class="filter-group" role="group" aria-label="Filter patients">${[['all','All patients'],['high','High likelihood'],['review','Needs review']].map(([id,label])=>`<button class="filter ${filter===id?'active':''}" data-filter="${id}" aria-pressed="${filter===id}">${label}</button>`).join('')}</div></div><div id="directoryRows"></div><div class="table-foot"><span id="resultCount"></span><span>Estimates from the model on each confirmed chart</span></div></section>
  <div class="notice"><span class="notice-icon">i</span><p>Likelihood is the model’s probability of MI at presentation, using information available in the first six hours. A patient is scored only after their chart has been pulled and confirmed. Low, Intermediate and High labels appear once cut-offs are set in Settings.</p></div>${!storageAvailable?'<p class="notice">Browser storage unavailable. Changes are kept only for this session.</p>':''}`;
  $('#addPatient').onclick=()=>$('#newPatientDialog').showModal();
  $('#patientSearch').oninput=e=>{query=e.target.value;renderRows();};
@@ -51,7 +75,20 @@ function renderPatient(p){
  $('#main').innerHTML=`<button class="text-button back" id="backPatients">← My patients</button><div class="patient-header"><div class="patient-identity"><span class="mini-avatar">${escapeHtml(p.initials)}</span><div><p class="eyebrow">PATIENT WORKSPACE</p><h1>${escapeHtml(p.name)}</h1><div class="identity-meta"><span>${escapeHtml(ageSex(p))}</span><span>${escapeHtml(p.id)}</span><span>${escapeHtml(p.bed)}</span></div></div></div><div class="patient-actions"><span class="badge neutral">${reviewText(p)}</span><button class="button" id="openPhysicianVoice" aria-expanded="false" aria-controls="physicianVoice">Physician voice</button><button class="button primary" id="encounterAction">${p.completed?'Add encounter note':'Continue encounter'} <span aria-hidden="true">→</span></button></div></div>
  <nav class="tabs" aria-label="Patient workspace">${[['summary','Summary'],['chart','Chart & sources'],['overtime','Over time'],['scribe','Visit Scribe'],['encounter','Encounter notes'],['assessment','MI assessment']].map(([id,label])=>`<button class="tab ${activeTab===id?'active':''}" data-tab="${id}" aria-current="${activeTab===id?'page':'false'}">${label}</button>`).join('')}</nav><div id="physicianVoiceSlot"></div><div id="patientContent"></div>`;
  $('#backPatients').onclick=showPatients;$('#encounterAction').onclick=()=>setTab('encounter');
- document.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>setTab(b.dataset.tab));
+ const tabs = [...document.querySelectorAll('[data-tab]')];
+ tabs.forEach((button, index) => {
+   button.onclick = () => {
+     setTab(button.dataset.tab);
+     $('.tabs .tab.active')?.focus({preventScroll: true});
+   };
+   button.onkeydown = event => {
+     const target = {ArrowLeft: (index + tabs.length - 1) % tabs.length,
+       ArrowRight: (index + 1) % tabs.length, Home: 0, End: tabs.length - 1}[event.key];
+     if (target === undefined) return;
+     event.preventDefault();
+     tabs[target].focus();
+   };
+ });
  ({summary:renderSummary,chart:renderChart,overtime:renderOverTime,encounter:renderEncounter,scribe:renderScribe,assessment:renderAssessment}[activeTab])(p);
  mountClinicianTools(p);
  mountTemporalSummary(p);
@@ -122,4 +159,13 @@ void fetch('/health', {cache: 'no-store'}).then(response => {
 });
 window.addEventListener('pagehide', () => syncWorkspaceVoice(null));
 window.addEventListener('pageshow', event => { if (event.persisted) render(); });
+document.addEventListener('keydown', event => {
+  if (event.key !== '/' || event.ctrlKey || event.metaKey || event.altKey || event.defaultPrevented) return;
+  if (event.target.closest?.('input, textarea, select, [contenteditable], dialog') || $('dialog[open]')) return;
+  const search = $('#patientSearch');
+  if (search) {
+    event.preventDefault();
+    search.focus();
+  }
+});
 

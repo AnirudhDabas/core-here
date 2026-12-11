@@ -22,8 +22,8 @@ export function createVoiceRefresh({readCase, installDerived, assess, client = v
     const run = active.get(caseId);
     if (!run) return;
     install(run, {
-      ...(run.predictionPending ? {prediction: {status: 'cancelled', retryable: true}} : {}),
-      ...(run.assessmentPending ? {assessment: {status: 'cancelled', retryable: true}} : {}),
+      ...(run.predictionPending ? {prediction: {...run.identity, status: 'cancelled', retryable: true}} : {}),
+      ...(run.assessmentPending ? {assessment: {...run.identity, status: 'cancelled', retryable: true}} : {}),
     });
     active.delete(caseId);
     run.abort.abort();
@@ -33,7 +33,7 @@ export function createVoiceRefresh({readCase, installDerived, assess, client = v
     if (!sameCase(snapshot)) return;
     active.get(snapshot.id)?.abort.abort();
     const identity = {case_id: snapshot.id, case_revision: snapshot.revision, analysis_run_id: id()};
-    const run = {snapshot, abort: new AbortController(), predictionPending: true, assessmentPending: Boolean(assess)};
+    const run = {snapshot, identity, abort: new AbortController(), predictionPending: true, assessmentPending: Boolean(assess)};
     active.set(snapshot.id, run);
     install(run, {
       prediction: {status: 'refreshing', ...identity},

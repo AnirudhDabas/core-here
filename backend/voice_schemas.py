@@ -133,6 +133,8 @@ class AnswerResponse(Turn):
     passages: list[Passage]
     facts: list[Fact]
     model: str
+    retrieval_mode: Literal["exa", "linked_guideline"]
+    rerank_model: str
     status: Literal["draft_for_clinician_review"] = "draft_for_clinician_review"
     retrieval_ms: int
     elapsed_ms: int
