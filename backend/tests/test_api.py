@@ -197,6 +197,14 @@ def test_sex_falls_back_to_note_text():
     assert facts_to_input([_fact(1, "age", "61")], "an adult with dyspnea")[0].sex is None
 
 
+def test_age_falls_back_to_note_text():
+    x, notes = facts_to_input([_fact(1, "sex", "male")], "Age: 64 years\nMr. Shah is a 64-year-old man.")
+    assert x.age == 64 and any("age was not among" in n for n in notes)
+    assert facts_to_input([_fact(1, "sex", "female")], "Ms. Okafor is a 61-year-old woman")[0].age == 61
+    assert facts_to_input([_fact(1, "sex", "male")], "an adult with dyspnea")[0].age is None
+    assert facts_to_input([_fact(1, "age", "70")], "Age: 64")[0].age == 70  # an extracted fact wins
+
+
 def test_review_schema_keeps_all_required_fields():
     from backend import evidence
     from extraction.extract import _inline_schema

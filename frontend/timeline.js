@@ -177,15 +177,7 @@ function openTemporalEntry(p,mode,observationId=null) {
   };
   dialog.showModal();
 }
-function mountTemporalSummary(p) {
-  if(activeTab==='summary') {
-    const left=$('#patientContent .workspace-grid > .stack');
-    if(left)left.insertAdjacentHTML('afterbegin',temporalSummaryMarkup(p));
-  }
-  if(activeTab==='chart') {
-    const content=$('#patientContent');
-  }
-}
+function mountTemporalSummary(p) {}
 
 function latestLikelihoodStrip(p) {
   const a=latestModelAssessment(p);

@@ -43,6 +43,7 @@ def _number(value: str):
     return float(m.group()) if m else None
 
 
+_AGE_IN_NOTE = re.compile(r"\bage\s*[:\-]\s*(\d{1,3})\b|\b(\d{1,3})[- ]year[- ]old\b", re.I)
 _SEX_IN_NOTE = re.compile(r"\bsex\s*[:\-]\s*(male|female|m|f)\b|year[- ]old\s+(man|woman|male|female)\b", re.I)
 
 
@@ -56,6 +57,9 @@ def facts_to_input(facts: list[Fact], note_text: str = "") -> tuple[ClinicalInpu
     sex = ("F" if re.search(r"\b(female|woman|f)\b", sex_text)
            else "M" if re.search(r"\b(male|man|m)\b", sex_text) else None)
 
+    if age is None and (m := _AGE_IN_NOTE.search(note_text)):
+        age = float(m.group(1) or m.group(2))
+        notes.append(f"age was not among the extracted facts; read from the note text ({m.group(0)!r})")
     if sex is None and (m := _SEX_IN_NOTE.search(note_text)):
         word = (m.group(1) or m.group(2)).lower()
         sex = "F" if word in ("female", "f", "woman") else "M"
