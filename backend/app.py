@@ -15,10 +15,11 @@ from extraction.config import REPO_ROOT, has_live_access
 from extraction.extract import extract
 from extraction.update import apply_update
 
-from backend import evidence, model
+from backend import chart, context, evidence, model
 from backend.mapping import facts_to_input
-from backend.schemas import (ClinicalInput, EvidenceRequest, EvidenceResponse, ExtractRequest, ExtractResponse, Health,
-                             PredictResponse, ReviewRequest, ReviewResponse, UpdateRequest, UpdateResponse)
+from backend.schemas import (BriefResponse, CaseContext, ChartHistory, ClinicalInput, ContextRequest, EvidenceRequest,
+                             EvidenceResponse, ExtractRequest, ExtractResponse, Health, PredictResponse, ReviewRequest,
+                             ReviewResponse, UpdateRequest, UpdateResponse)
 
 app = FastAPI(title="bettER API", version="0.1.0")
 # The frontend is a static file (file:// or any local port), so allow any origin. No cookies are used.
@@ -52,7 +53,8 @@ def _cohere(call):
 def health():
     artifact, source = current_model()
     return Health(model_status="ready" if artifact else "pending", model_source=source,
-                  cohere_configured=has_live_access(), exa_configured=evidence.exa_configured())
+                  cohere_configured=has_live_access(), exa_configured=evidence.exa_configured(),
+                  chart_source=chart.chart_source())
 
 
 @app.post("/predict", response_model=PredictResponse)
@@ -87,6 +89,30 @@ def evidence_search(body: EvidenceRequest):
 def review_draft(body: ReviewRequest):
     """Cohere drafts review items that cite the given facts and passages; unknown citations are dropped."""
     return _cohere(lambda: evidence.draft_review_items(body.facts, body.passages))
+
+
+@app.get("/chart/history", response_model=ChartHistory)
+def chart_history(patient_id: str):
+    """Past records for a patient, fetched as FHIR resources through the chart MCP server. Display and context only."""
+    return chart.history(patient_id)
+
+
+def _build_context(body: ContextRequest) -> CaseContext:
+    artifact, source = current_model()
+    return context.build(body.model_input, body.facts, body.patient_id, artifact, source or "")
+
+
+@app.post("/context", response_model=CaseContext)
+def case_context(body: ContextRequest):
+    """Today's note facts, the model's output and inputs, and chart history in one id-tagged package. No Cohere call."""
+    return _build_context(body)
+
+
+@app.post("/context/brief", response_model=BriefResponse)
+def context_brief(body: ContextRequest):
+    """Cohere drafts a cited handover brief from the context package; uncited or unsupported sentences are dropped."""
+    ctx = _build_context(body)
+    return _cohere(lambda: context.draft_brief(ctx))
 
 
 # Last, so the API routes above win. Serves frontend/index.html at "/".

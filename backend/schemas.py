@@ -155,9 +155,80 @@ class ReviewResponse(BaseModel):
     dropped: list[str] = Field([], description="drafted items removed because they cited a fact or passage that does not exist")
 
 
+class ChartItem(BaseModel):
+    """One past record from the chart. History is context: it is never a model input."""
+
+    id: str = Field(description="h-<FHIR resource id>")
+    kind: Literal["condition", "lab", "ecg", "report", "encounter"]
+    label: str
+    value: Optional[float] = None
+    unit: str = ""
+    text: str = Field("", description="report conclusion or visit reason, as recorded")
+    date: Optional[str] = Field(None, description="YYYY-MM-DD")
+    date_meaning: str = Field("", description="what the date is: collected, performed, recorded since, visit date")
+    source: str = Field(description="FHIR reference, e.g. Observation/trop-2025-12")
+
+
+class ChartHistory(BaseModel):
+    patient_id: str
+    transport: Literal["mcp", "local"] = Field(description="mcp = fetched through the chart MCP server; local = read in-process")
+    fictional: bool = Field(False, description="true when the records are tagged as invented demo data")
+    items: list[ChartItem]
+    warnings: list[str] = []
+
+
+class CrossCheck(BaseModel):
+    """Chart problem list against today's model input. Reported for review; never applied automatically."""
+
+    id: str
+    status: Literal["agrees", "chart_only", "input_only"]
+    topic: str
+    detail: str
+    chart_item_ids: list[str] = []
+
+
+class ContextEntry(BaseModel):
+    id: str = Field(description="what a model cites: f* note fact, m-* model, g* gap, h-* chart history, c* then-and-now, x* cross-check")
+    layer: Literal["today_note", "model", "gap", "chart_history", "then_and_now", "cross_check"]
+    text: str
+
+
+class ContextRequest(BaseModel):
+    model_input: ClinicalInput
+    facts: list[Fact] = Field([], description="verified facts from /extract or /update; optional")
+    patient_id: Optional[str] = Field(None, description="chart to look up; null = no chart history")
+
+
+class CaseContext(BaseModel):
+    """Everything known about the case in one place, each line with an id and a layer."""
+
+    patient_id: Optional[str] = None
+    entries: list[ContextEntry]
+    prompt_text: str = Field(description="the entries rendered as the text block given to a Cohere model")
+    prediction: PredictResponse
+    chart: Optional[ChartHistory] = None
+    cross_check: list[CrossCheck] = []
+    warnings: list[str] = []
+
+
+class BriefPoint(BaseModel):
+    text: str
+    cites: list[str] = Field(description="context entry ids that support the sentence")
+
+
+class BriefResponse(BaseModel):
+    headline: str
+    points: list[BriefPoint]
+    open_questions: list[BriefPoint]
+    dropped: list[str] = Field([], description="drafted sentences removed: unknown citation, or a percentage not in the context")
+    status: Literal["draft_for_clinician_review"] = "draft_for_clinician_review"
+    context: CaseContext
+
+
 class Health(BaseModel):
     status: Literal["ok"] = "ok"
     model_status: Literal["ready", "pending"]
     model_source: Optional[str] = None
     cohere_configured: bool
     exa_configured: bool = False
+    chart_source: Literal["mcp", "local"] = "mcp"
