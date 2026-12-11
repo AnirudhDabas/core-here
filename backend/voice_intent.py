@@ -98,7 +98,20 @@ def allowed_plan(body: InterpretRequest, plan: Plan) -> Plan:
     return plan
 
 
-async def interpret(body: InterpretRequest, client) -> tuple[Plan, str, bool]:
+def parse_provider_plan(text: str) -> Plan:
+    """Discard known provider annotations before validating the executable plan."""
+    payload = json.loads(text)
+    if isinstance(payload, dict):
+        action = payload.get("action")
+        if action in ("navigate", "clinical_question", "clinical_update", "clarify"):
+            # Command A+ may add a reason from the shared wire schema. It is never displayed.
+            payload.pop("reason", None)
+        if action == "navigate" and payload.get("focus") == payload.get("target"):
+            payload.pop("focus", None)
+    return PLAN.validate_python(payload)
+
+
+async def interpret(body: InterpretRequest, client) -> tuple[Plan, str | None, bool]:
     selection = body.selected_observation_id
     if selection is not None and not any(o.id == selection for o in body.observations):
         raise voice_error(422, "unknown_observation", "The selected observation is no longer in this snapshot.",
@@ -106,6 +119,10 @@ async def interpret(body: InterpretRequest, client) -> tuple[Plan, str, bool]:
     transcript = body.transcript.strip()
     if not transcript:
         raise voice_error(422, "empty_transcript", "Enter or record an utterance first.", body.request_id)
+    if _HYPOTHETICAL.search(transcript) and not _COMPOUND.search(transcript) and not _SIDE_EFFECT.search(transcript):
+        if len(transcript) > 600:
+            return Clarify(action="clarify", question="Submit a shorter question about one clinical issue."), None, False
+        return ClinicalQuestion(action="clinical_question", question=transcript), None, False
     payload = {
         "transcript": body.transcript,
         "targets": TARGETS,
@@ -129,7 +146,7 @@ async def interpret(body: InterpretRequest, client) -> tuple[Plan, str, bool]:
                 raise
         else:
             try:
-                return allowed_plan(body, PLAN.validate_json(response_text(reply))), model, index > 0
+                return allowed_plan(body, parse_provider_plan(response_text(reply))), model, index > 0
             except (ValueError, RuntimeError):
                 pass
     raise voice_error(502, "invalid_plan", "Cohere did not return a supported action. Edit and retry.",

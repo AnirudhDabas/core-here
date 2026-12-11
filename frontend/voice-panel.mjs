@@ -60,7 +60,7 @@ export function mountVoicePanel(host, workspace) {
       <div class="panel-head"><h2>Voice</h2><span data-voice="case"></span></div>
       <div class="card-body">
         <div class="voice-toolbar">
-          <button type="button" class="button primary" data-voice="record">Record</button>
+          <button type="button" class="button primary" data-voice="record">Record with microphone</button>
           <button type="button" class="button" data-voice="stop" hidden>Stop</button>
           <button type="button" class="button" data-voice="cancel" hidden>Discard turn</button>
           <meter aria-label="Microphone input level" min="0" max="1" data-voice="meter" hidden></meter>
@@ -91,7 +91,7 @@ export function mountVoicePanel(host, workspace) {
     get('meter').hidden = !recording;
     get('duration').hidden = !recording;
     if (recording) {
-      get('meter').value = turn.meter?.level ?? 0;
+      get('meter').value = Math.min(1, (turn.meter?.level ?? 0) * 4);
       get('duration').textContent = Math.floor(turn.meter?.seconds ?? 0) + ' s';
     }
     get('cancel').hidden = !turn;

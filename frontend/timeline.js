@@ -22,7 +22,7 @@ function temporalFingerprint(p,at) {
   return JSON.stringify(availableObservations(p,at).map(o=>[o.id,o.value,o.unit,o.takenAt,o.availableAt]));
 }
 function latestTemporalAssessment(p,at=6) {
-  return (p.temporal?.assessments||[]).filter(a=>a.at<=at).slice().sort((a,b)=>b.at-a.at||(b.sequence||0)-(a.sequence||0))[0]||null;
+  return (p.temporal?.assessments||[]).filter(a=>a.at<=at&&(a.origin!=='model'||workspaceModelStatus==='ready')).slice().sort((a,b)=>b.at-a.at||(b.sequence||0)-(a.sequence||0))[0]||null;
 }
 function testKey(o) {return o.test.trim().toLowerCase();}
 function compareObservations(previous,current) {
@@ -53,6 +53,8 @@ function observedValue(o) {return o.value===null?'—':(typeof o.value==='number
 function assessmentOrigin(a){return a?.origin==='model'?'Model':a?.origin==='clinician'?'Clinician recorded':'No assessment recorded';}
 function observationOrigin(o){return o.fromNote?(o.timeStated?'From the note':'From the note · time not stated'):'Clinician entered';}
 function riskStateText(p) {
+  if(workspaceModelStatus==='pending'||p.prediction?.model_status==='pending') return ['Prediction unavailable','The approved model artifact is not loaded. Chart and voice tools are available.','chart','Open chart →'];
+  if(workspaceModelStatus==='error'||p.voicePrediction==='error') return ['Prediction unavailable','The model could not be checked or scored.','assessment','Open assessment →'];
   if(!p.extraction) return ['Chart not pulled','Pull the chart to begin. Nothing is scored before the facts are extracted and confirmed.','chart','Pull chart →'];
   if(!p.confirmed) return ['Chart unconfirmed','Review the extracted facts and confirm the model input to score this patient.','chart','Review chart →'];
   if(p.prediction&&p.prediction.model_status!=='ready') return ['Model file not loaded','The backend is running but has no model file, so there is no estimate. Place mi_model.joblib in models/.','chart','Open chart →'];
@@ -77,7 +79,9 @@ function temporalSummaryMarkup(p) {
 function likelihoodChart(p,at) {
   const list=modelAssessments(p),known=list.filter(a=>a.at<=at);
   const clinician=p.temporal.assessments.filter(a=>a.origin==='clinician'&&a.at<=at);
-  if(!list.length) return '<div class="empty-time"><strong>No model estimate yet</strong><p>Confirm the chart to score each point in time a troponin result became available.</p></div>';
+  if(!list.length) return workspaceModelStatus==='pending'
+    ? '<div class="empty-time"><strong>Prediction unavailable</strong><p>The approved model artifact is not loaded.</p></div>'
+    : '<div class="empty-time"><strong>No model estimate yet</strong><p>Confirm the chart to score each point in time a troponin result became available.</p></div>';
   const top=Math.min(1,Math.max(.2,Math.ceil(Math.max(...list.map(a=>a.interval?.high??a.probability))*10+.5)/10));
   const x=t=>112+t/6*650,y=v=>180-Math.min(v,top)/top*150,prev=list[0].prevalence,c=cutoffs(prev);
   const colour=a=>({high:'#b05b4f',intermediate:'#b48a40',low:'#529575',unassessed:'#18594d'})[assessmentCategory(a)];
@@ -135,7 +139,7 @@ function paintNumericalChanges(p) {
 }
 function assessmentBadge(a){const category=assessmentCategory(a);return a.origin==='model'?`<span class="badge ${category==='unassessed'?'neutral':category}">${pct(a.probability)}${category==='unassessed'?'':' · '+likelihoodLabels[category]}</span>`:`<span class="badge ${category}">${likelihoodLabels[category]}</span>`;}
 function paintAssessmentHistory(p) {
-  const at=temporalView(p).at,list=p.temporal.assessments.filter(a=>a.at<=at).slice().sort((a,b)=>a.at-b.at||(a.sequence||0)-(b.sequence||0));
+  const at=temporalView(p).at,list=p.temporal.assessments.filter(a=>a.at<=at&&(a.origin!=='model'||workspaceModelStatus==='ready')).slice().sort((a,b)=>a.at-b.at||(a.sequence||0)-(b.sequence||0));
   $('#assessmentHistory').innerHTML=list.length?list.map(a=>{const previous=a.origin==='model'?list.filter(b=>b.origin==='model'&&b.at<a.at).at(-1):null;return `<article class="assessment-change"><div class="assessment-change-top"><strong>${hourLabel(a.at)}</strong><span class="origin-label">${assessmentOrigin(a)}</span></div><div class="category-transition">${previous?assessmentBadge(previous)+'<span aria-hidden="true">→</span>':''}${assessmentBadge(a)}</div><p>${escapeHtml(a.reason)}</p></article>`;}).join(''):'<p class="tool-hint">Nothing by this time. Model estimates appear once the chart is confirmed; clinicians can also record their own assessment.</p>';
 }
 function openTemporalEntry(p,mode,observationId=null) {
@@ -160,7 +164,7 @@ function openTemporalEntry(p,mode,observationId=null) {
       if(!Number.isFinite(takenAt)||takenAt<0||takenAt>6||!pending&&(!Number.isFinite(availableAt)||availableAt<takenAt||availableAt>6)){$('#entryTimingError').textContent='Result availability must be at or after collection and within the first 6 hours.';return;}
       const numeric=raw!==''&&Number.isFinite(Number(raw));
       const value=pending?null:numeric?Number(raw):raw;
-      const observation={id:existing?.id||p.id+'-'+crypto.randomUUID(),test,kind,takenAt,availableAt,value,unit,source:d.get('source').trim(),demoTiming:false};
+      const observation={id:existing?.id||p.id+'-'+crypto.randomUUID(),factId:existing?.factId,test,kind,takenAt,availableAt,value,unit,source:d.get('source').trim(),demoTiming:false};
       if(existing){p.temporal.corrections=p.temporal.corrections||[];p.temporal.corrections.push({original:structuredClone(existing),corrected:structuredClone(observation),savedAt:new Date().toISOString()});p.temporal.observations=p.temporal.observations.map(o=>o.id===existing.id?observation:o);}
       else p.temporal.observations.push(observation);
       p.revision++;p.confirmed=false;p.completed=false;

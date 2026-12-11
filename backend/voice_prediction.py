@@ -61,7 +61,10 @@ def confirmed_input(body: CasePredictionRequest) -> ClinicalInput:
     except ValueError:
         raise voice_error(422, "invalid_model_input", "Confirmed facts could not be mapped to the model.",
                           body.analysis_run_id) from None
-    return mapped.model_copy(update={"troponin_ng_l": [item.value for item in eligible]})
+    overrides = body.model_overrides
+    updates = {name: getattr(overrides, name) for name in overrides.model_fields_set
+               if name != "troponin_ng_l"} if overrides else {}
+    return mapped.model_copy(update={**updates, "troponin_ng_l": [item.value for item in eligible]})
 
 
 def predict_snapshot(body: CasePredictionRequest, artifact: dict | None, source: str | None) -> CasePredictionResponse:

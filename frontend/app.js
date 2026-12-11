@@ -8,6 +8,7 @@ function freshPatients(){return structuredClone(CASES).map(newPatient);}
 let patients=freshPatients(), storageAvailable=true;
 try {const saved=JSON.parse(localStorage.getItem(storageKey)); if(saved?.version===2 && Array.isArray(saved.patients) && saved.patients.every(p=>typeof p.id==='string' && 'extraction' in p && p.temporal && Array.isArray(p.notes)))patients=saved.patients;} catch {storageAvailable=false;}
 let selectedId=null,view='patients',activeTab='summary',query='',filter='all',drafts={},toastTimer;
+let workspaceModelStatus = 'checking';
 function persist(){try{localStorage.setItem(storageKey,JSON.stringify({version:2,patients}));}catch{storageAvailable=false;toast('Browser storage unavailable. Changes will last for this session only.');}}
 function toast(message){$('#toast').textContent=message;$('#toast').classList.add('visible');clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('#toast').classList.remove('visible'),4500);}
 const current=()=>patients.find(p=>p.id===selectedId);
@@ -22,11 +23,11 @@ function sidebar(){
  $('#patientsNav').classList.toggle('active',view==='patients'&&!selectedId);$('#settingsNav').classList.toggle('active',view==='settings');
  $('#recentPatients').querySelectorAll('[data-patient]').forEach(b=>b.onclick=()=>openPatient(b.dataset.patient));
 }
-function openPatient(id){stopClinicianTools();view='patients';recentIds=[id,...recentIds.filter(x=>x!==id)];selectedId=id;activeTab=patients.find(p=>p.id===id)?.extraction?'summary':'chart';render();window.scrollTo(0,0);}
-function showPatients(){stopClinicianTools();view='patients';selectedId=null;render();}
-function showSettings(){stopClinicianTools();view='settings';selectedId=null;render();}
-function setTab(tab){stopClinicianTools();activeTab=tab;render();}
-function render(){cleanupToolUrls();sidebar(); if(view==='settings'){renderSettings();return;} if(!selectedId){$('#breadcrumb').innerHTML='Workspace <span>/</span> My patients';renderRoster();}else{const p=current();if(!p){showPatients();return;}$('#breadcrumb').innerHTML=`My patients <span>/</span> ${escapeHtml(p.name)}`;renderPatient(p);}}
+function openPatient(id){view='patients';recentIds=[id,...recentIds.filter(x=>x!==id)];selectedId=id;activeTab=patients.find(p=>p.id===id)?.extraction?'summary':'chart';render();window.scrollTo(0,0);}
+function showPatients(){view='patients';selectedId=null;render();}
+function showSettings(){view='settings';selectedId=null;render();}
+function setTab(tab){activeTab=tab;render();}
+function render(){sidebar(); if(!selectedId)syncWorkspaceVoice(null); if(view==='settings'){renderSettings();return;} if(!selectedId){$('#breadcrumb').innerHTML='Workspace <span>/</span> My patients';renderRoster();}else{const p=current();if(!p){showPatients();return;}$('#breadcrumb').innerHTML=`My patients <span>/</span> ${escapeHtml(p.name)}`;renderPatient(p);}}
 function renderRoster(){
  const high=patients.filter(p=>patientCategory(p)==='high').length,scored=patients.filter(p=>latestModelAssessment(p)).length,review=patients.filter(p=>p.reviewedRevision!==p.revision).length;
  $('#main').innerHTML=`<div class="page-heading"><div><p class="eyebrow">YOUR CARE WORKSPACE</p><h1>My patients</h1><p>A clear view of your patients. A focused space for every encounter.</p></div><button class="button primary" id="addPatient"><span class="plus" aria-hidden="true">+</span>Add patient</button></div>
@@ -47,13 +48,14 @@ function renderRows(){
 }
 function renderPatient(p){
  ensureTemporal(p);
- $('#main').innerHTML=`<button class="text-button back" id="backPatients">← My patients</button><div class="patient-header"><div class="patient-identity"><span class="mini-avatar">${escapeHtml(p.initials)}</span><div><p class="eyebrow">PATIENT WORKSPACE</p><h1>${escapeHtml(p.name)}</h1><div class="identity-meta"><span>${escapeHtml(ageSex(p))}</span><span>${escapeHtml(p.id)}</span><span>${escapeHtml(p.bed)}</span></div></div></div><div class="patient-actions"><span class="badge neutral">${reviewText(p)}</span><button class="button primary" id="encounterAction">${p.completed?'Add encounter note':'Continue encounter'} <span aria-hidden="true">→</span></button></div></div>
- <nav class="tabs" aria-label="Patient workspace">${[['summary','Summary'],['chart','Chart & sources'],['overtime','Over time'],['scribe','Visit Scribe'],['encounter','Encounter notes'],['assessment','MI assessment']].map(([id,label])=>`<button class="tab ${activeTab===id?'active':''}" data-tab="${id}" aria-current="${activeTab===id?'page':'false'}">${label}</button>`).join('')}</nav><div id="patientContent"></div>`;
+ $('#main').innerHTML=`<button class="text-button back" id="backPatients">← My patients</button><div class="patient-header"><div class="patient-identity"><span class="mini-avatar">${escapeHtml(p.initials)}</span><div><p class="eyebrow">PATIENT WORKSPACE</p><h1>${escapeHtml(p.name)}</h1><div class="identity-meta"><span>${escapeHtml(ageSex(p))}</span><span>${escapeHtml(p.id)}</span><span>${escapeHtml(p.bed)}</span></div></div></div><div class="patient-actions"><span class="badge neutral">${reviewText(p)}</span><button class="button" id="openPhysicianVoice" aria-expanded="false" aria-controls="physicianVoice">Physician voice</button><button class="button primary" id="encounterAction">${p.completed?'Add encounter note':'Continue encounter'} <span aria-hidden="true">→</span></button></div></div>
+ <nav class="tabs" aria-label="Patient workspace">${[['summary','Summary'],['chart','Chart & sources'],['overtime','Over time'],['scribe','Visit Scribe'],['encounter','Encounter notes'],['assessment','MI assessment']].map(([id,label])=>`<button class="tab ${activeTab===id?'active':''}" data-tab="${id}" aria-current="${activeTab===id?'page':'false'}">${label}</button>`).join('')}</nav><div id="physicianVoiceSlot"></div><div id="patientContent"></div>`;
  $('#backPatients').onclick=showPatients;$('#encounterAction').onclick=()=>setTab('encounter');
  document.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>setTab(b.dataset.tab));
  ({summary:renderSummary,chart:renderChart,overtime:renderOverTime,encounter:renderEncounter,scribe:renderScribe,assessment:renderAssessment}[activeTab])(p);
  mountClinicianTools(p);
  mountTemporalSummary(p);
+ syncWorkspaceVoice(p);
  document.querySelectorAll('[data-go]').forEach(b=>b.onclick=()=>setTab(b.dataset.go));
 }
 function workflow(p){const reviewed=p.reviewedRevision===p.revision;return `<section class="panel"><div class="panel-head"><h2>Encounter checklist</h2><span class="muted" style="font-size:10px">${[p.confirmed,p.notes.length>0,reviewed,p.completed].filter(Boolean).length} of 4</span></div><div class="workflow">${[[p.confirmed,'Pull & confirm the chart','Extract the note, check facts against their source.','chart'],[p.notes.length>0,'Document the encounter','Record findings and new information.','encounter'],[reviewed,'Review the assessment','Review the current assessment and its limitations.','assessment'],[p.completed,'Save the encounter','Keep a reviewed note in the record.','assessment']].map(([done,title,sub,tab],i)=>`<div class="workflow-item"><span class="step-circle ${done?'complete':''}">${done?'✓':i+1}</span><div><strong>${title}</strong><p>${sub}</p></div><button class="text-button" data-go="${tab}" aria-label="${title}">→</button></div>`).join('')}</div></section>`;}
@@ -104,8 +106,20 @@ function renderEncounter(p){const draft=drafts[p.id]||{text:'',type:'Encounter n
  bindNoteEditing(p);
 }
 $('#patientsNav').onclick=showPatients;$('#settingsNav').onclick=showSettings;document.addEventListener('click',e=>{if(e.target.id==='toSettings')showSettings();});$('.brand').onclick=e=>{e.preventDefault();showPatients();};
-$('#resetDemo').onclick=()=>{if(!window.confirm('Reset the workspace? This clears extracted charts, notes, recordings and edits in this browser. Category cut-offs are kept.'))return;stopClinicianTools();resetAudioStorage();patients=freshPatients();busy.clear();flowErrors.clear();chartSelection.clear();drafts={};noteEdits.clear();query='';filter='all';selectedId=null;persist();render();toast('Demo workspace reset.');};
+$('#resetDemo').onclick=()=>{if(!window.confirm('Reset the workspace? This clears extracted charts, notes, recordings and edits in this browser. Category cut-offs are kept.'))return;syncWorkspaceVoice(null);resetAudioStorage();patients=freshPatients();busy.clear();flowErrors.clear();chartSelection.clear();drafts={};noteEdits.clear();query='';filter='all';selectedId=null;persist();render();toast('Demo workspace reset.');};
 $('#closeDialog').onclick=$('#cancelDialog').onclick=()=>$('#newPatientDialog').close();
 $('#newPatientForm').onsubmit=e=>{e.preventDefault();const data=new FormData(e.target);const name=data.get('name').trim(),bed=data.get('bed').trim(),reason=data.get('reason').trim(),note=data.get('note').trim(),fhirId=data.get('fhirId').trim()||null;if(!name||!bed||!reason||!note){toast('Enter a name, location, presenting concern and today’s note.');return;}const id='PT-'+Date.now().toString(36).toUpperCase();patients.push(newPatient({id,fhirId,name,bed,reason,initials:name.split(/\s+/).slice(0,2).map(x=>x[0]).join('').toUpperCase(),source:'Note entered at intake',noteText:note}));persist();$('#newPatientDialog').close();e.target.reset();openPatient(id);toast('Patient added. Pull the chart to begin.');};
 render();
+void fetch('/health', {cache: 'no-store'}).then(response => {
+  if (!response.ok) throw new Error('Health check failed');
+  return response.json();
+}).then(health => {
+  workspaceModelStatus = health.model_status;
+  render();
+}).catch(() => {
+  workspaceModelStatus = 'error';
+  render();
+});
+window.addEventListener('pagehide', () => syncWorkspaceVoice(null));
+window.addEventListener('pageshow', event => { if (event.persisted) render(); });
 

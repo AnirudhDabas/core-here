@@ -158,6 +158,15 @@ def test_private_router_schema_falls_back_once(client, fake, monkeypatch):
     assert fake.chat.await_count == 2
 
 
+def test_command_annotations_do_not_expand_the_plan(client, fake):
+    fake.chat.return_value = reply({"action": "navigate", "target": "troponin_trend",
+                                    "focus": "troponin_trend", "reason": "Unused annotation."})
+    result = client.post("/voice/interpret", json={**TURN, "transcript": "Show the troponin trend."}).json()
+    assert result["plan"] == {"action": "navigate", "target": "troponin_trend"}
+    fake.chat.return_value = reply({"action": "navigate", "target": "troponin_trend", "execute": "other"})
+    assert client.post("/voice/interpret", json={**TURN, "transcript": "Show the troponin trend."}).status_code == 502
+
+
 @pytest.mark.parametrize("utterance", [
     "What if his repeat troponin were normal", "Could his kidney disease explain the elevated troponin?",
 ])
@@ -168,7 +177,7 @@ def test_misclassified_question_is_read_only(client, fake, utterance):
     res = client.post("/voice/propose", json={**TURN, "transcript": utterance, "facts": [],
                                               "source_kind": "clinician_typed"})
     assert res.status_code == 422
-    assert fake.chat.await_count == 1
+    assert fake.chat.await_count == (0 if utterance.startswith("What if") else 1)
 
 
 def test_changes_require_exact_text_and_ambiguous_references_require_selection(client, fake):
@@ -285,10 +294,12 @@ def test_prediction_preserves_middle_peak_and_ignores_late_results(client, monke
         observations.append({"id": f"lab-{i}", "fact_id": f"f{i}", "value": value, "unit": "ng/L",
                              "taken_at": taken, "available_at": available, "verification": "clinician_confirmed"})
     body = {"case_id": "shah-demo", "case_revision": 1, "analysis_run_id": "prediction1",
-            "facts": facts, "observations": observations}
+            "facts": facts, "observations": observations,
+            "model_overrides": {"age": 65, "troponin_ng_l": [999999]}}
     first = client.post("/voice/predict", json=body).json()
     assert first["status"] == "ready" and first["prediction"]["features"]["trop_log_max"] == pytest.approx(2.95424)
     assert first["prediction"]["features"]["trop_abs_log_change"] == pytest.approx(math.log10(120 / 100))
+    assert first["model_input"]["age"] == 65 and first["model_input"]["troponin_ng_l"] == [100, 900, 120]
     second = client.post("/voice/predict", json={**body, "case_revision": 2, "analysis_run_id": "prediction2",
                                                 "facts": facts + [fact("f8", "ecg_change_chronicity", "pre-existing")]}).json()
     assert second["fingerprint"] == first["fingerprint"] and second["reused"]

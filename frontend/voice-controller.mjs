@@ -165,7 +165,11 @@ export class VoiceController {
         }
         break;
       case 'clinical_question':
-        await this.answer(turn);
+        if (snapshot.can_update === false) {
+          this.publish('clarifying', {message: 'Confirm the chart before asking a question about this case.'});
+        } else {
+          await this.answer(turn);
+        }
         break;
       case 'clarify':
         this.publish('clarifying', {message: result.plan.question, candidates: result.plan.candidate_ids});

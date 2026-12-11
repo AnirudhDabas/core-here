@@ -28,9 +28,26 @@ function driversMarkup(p) {
   return `<section class="panel"><div class="panel-head"><div><h2>Why this estimate</h2><p>Each input against the typical patient in the training data</p></div></div><div class="card-body">${shown.map(r => `<div class="driver"><span>${escapeHtml(r.label)}${r.imputed ? ' <small>unknown · median used</small>' : ''}</span><div class="driver-bar"><i class="${r.log_odds > 0 ? 'up' : 'down'}" style="width:${Math.max(3, Math.abs(r.log_odds) / max * 100)}%"></i></div><b class="${r.log_odds > 0 ? 'up' : 'down'}">${r.log_odds > 0 ? 'raises' : 'lowers'}</b></div>`).join('')}<p class="tool-hint">Bar length is the size of the input’s push on the estimate (log-odds). The four troponin terms are added together.</p>${imputed.length ? `<p class="time-alert">Not known, so the training median was used: ${escapeHtml(imputed.join(', '))}.</p>` : ''}${(resp.warnings || []).map(w => `<p class="time-alert">${escapeHtml(w)}</p>`).join('')}${scoreIsCurrent(p) ? '' : '<p class="time-alert">The chart has changed since this was scored.</p>'}</div></section>`;
 }
 
+function voiceHandoverMarkup(p) {
+  const draft = p.voiceAssessment;
+  let body = '<p>Confirmed voice updates refresh the clinician handover here.</p>';
+  if (draft?.case_revision === p.revision) {
+    if (draft.status === 'refreshing') body = '<p role="status">Facts updated. Refreshing the handover…</p>';
+    if (draft.status === 'error' || draft.status === 'cancelled') {
+      body = `<p>${escapeHtml(draft.error ?? 'Handover refresh was cancelled.')}</p><button type="button" class="button small" id="retryVoiceHandover">Retry handover</button>`;
+    }
+    if (draft.status === 'draft') {
+      const entries = new Map((draft.result.context?.entries ?? []).map(item => [item.id, item.text]));
+      const lines = [...draft.result.points, ...draft.result.open_questions];
+      body = `<p><strong>${escapeHtml(draft.result.headline)}</strong></p>${lines.map(line => `<details><summary>${escapeHtml(line.text)}</summary><ul>${line.cites.filter(id => entries.has(id)).map(id => `<li>${escapeHtml(entries.get(id))}</li>`).join('')}</ul></details>`).join('')}`;
+    }
+  }
+  return `<section class="panel" id="voiceAssessment"><div class="panel-head"><div><h2>Handover draft</h2><p>For clinician review</p></div></div><div class="card-body">${body}</div></section>`;
+}
+
 function renderAssessment(p) {
-  const reviewed = p.reviewedRevision === p.revision, a = latestModelAssessment(p), resp = p.prediction, current = scoreIsCurrent(p), rejected = p.extraction?.rejected?.length || 0;
-  const estimate = a && resp?.model_status === 'ready' ? `The model estimates a ${pct(a.probability, 1)} probability of MI at presentation${a.interval ? ` (${Math.round(a.interval.level * 100)}% interval ${pct(a.interval.low)} to ${pct(a.interval.high)})` : ''}, which is ${timesAverage(a.probability, a.prevalence)} the group average of ${pct(a.prevalence, 1)}.${current ? '' : ' The chart has changed since; confirm it to rescore.'}` : resp && resp.model_status !== 'ready' ? 'The backend has no model file loaded, so no probability is available.' : 'No estimate yet. Confirm the chart to score this patient.';
+  const reviewed = p.reviewedRevision === p.revision, a = latestModelAssessment(p), resp = workspaceModelStatus === 'ready' ? p.prediction : null, current = scoreIsCurrent(p), rejected = p.extraction?.rejected?.length || 0;
+  const estimate = a && resp?.model_status === 'ready' ? `The model estimates a ${pct(a.probability, 1)} probability of MI at presentation${a.interval ? ` (${Math.round(a.interval.level * 100)}% interval ${pct(a.interval.low)} to ${pct(a.interval.high)})` : ''}, which is ${timesAverage(a.probability, a.prevalence)} the group average of ${pct(a.prevalence, 1)}.${current ? '' : ' The chart has changed since; confirm it to rescore.'}` : riskStateText(p)?.[1] ?? 'No estimate yet. Confirm the chart to score this patient.';
   $('#patientContent').innerHTML = `${flowBanner(p)}<div class="workspace-grid"><div class="stack">${!p.confirmed ? '<div class="warning-box">Chart confirmation needed. Review the extracted facts before completing your assessment. <button class="text-button" data-go="chart">Review chart →</button></div>' : ''}<section class="panel"><div class="panel-head"><div><h2>Assessment workspace</h2><p>Clinician review and unresolved information</p></div><span class="badge ${reviewed ? 'low' : 'neutral'}">${reviewed ? 'Reviewed' : 'Awaiting review'}</span></div><div class="card-body">
   <div class="review-item"><h3>Model estimate</h3><p>${escapeHtml(estimate)}</p>${resp?.model ? `<span class="pill">${escapeHtml(resp.model.name)} · ${resp.model.n_features} inputs · first ${resp.model.window_hours} h</span>` : ''}</div>
   <div class="review-item"><h3>Information to reconcile</h3><p>${p.extraction ? `${factsOf(p).length} facts were kept from the notes${rejected ? ` and ${rejected} drafted fact${rejected > 1 ? 's were' : ' was'} rejected by the quote check` : ''}. ${(resp?.imputed || []).length ? 'Inputs the model did not have: ' + escapeHtml(resp.imputed.map(f => FEATURE_LABELS[f] || f).join(', ')) + '.' : ''}` : 'The chart has not been pulled.'}</p><button class="text-button" data-go="chart" style="margin-top:10px">Inspect chart & sources →</button></div>
@@ -38,6 +55,8 @@ function renderAssessment(p) {
   <details style="margin-top:20px"><summary>How likelihood categories work</summary><div class="details-body">The estimate is this patient’s own probability. Low, Intermediate and High appear only once cut-offs are set on the Settings page, either as multiples of the group average or as fixed percentages. A low estimate does not establish a rule-out decision.</div></details></div>
   <div class="approval"><label><input type="checkbox" id="reviewCheck" ${reviewed ? 'checked' : ''} ${!p.confirmed ? 'disabled' : ''}><span>I have reviewed the chart, the estimate and its limitations. This records my review, not a diagnosis or an order.</span></label><div class="editor-actions" style="margin-top:0"><button class="button primary" id="reviewAssessment" ${!p.confirmed || reviewed ? 'disabled' : ''}>${reviewed ? 'Reviewed' : 'Mark workspace reviewed'}</button><button class="button" id="completeEncounter" ${!reviewed || !p.notes.length || p.completed ? 'disabled' : ''}>${p.completed ? 'Encounter saved ✓' : 'Save encounter'}</button></div><p class="muted" style="font-size:10px;margin-top:12px">A saved encounter requires a note and review of the current assessment. New information requires renewed review.</p></div></section></div><div class="stack">${riskCard(p)}${workflow(p)}</div></div>`;
   $('#recordOwn').onclick = () => { setTab('overtime'); openTemporalEntry(p, 'assessment'); };
+  $('#patientContent .workspace-grid > .stack').insertAdjacentHTML('beforeend', voiceHandoverMarkup(p));
+  if ($('#retryVoiceHandover')) $('#retryVoiceHandover').onclick = () => retryVoiceAssessment(p);
   $('#reviewAssessment').onclick = () => { if (!$('#reviewCheck').checked) { toast('Confirm the review checkbox first.'); return; } if (!p.confirmed) return; p.reviewedRevision = p.revision; persist(); render(); toast('Workspace reviewed.'); };
   $('#completeEncounter').onclick = () => { if (p.reviewedRevision !== p.revision || !p.notes.length) return; p.completed = true; persist(); render(); toast('Encounter saved to ' + p.name + '’s local record.'); };
 }

@@ -110,6 +110,7 @@ async function pullChart(p) {
 function applyExtraction(p, extraction, modelInput, mappingNotes) {
   p.extraction = {facts: extraction.facts, rejected: extraction.rejected || p.extraction?.rejected || []};
   p.proposedInput = modelInput; p.input = structuredClone(modelInput); p.mappingNotes = mappingNotes || [];
+  p.modelOverrides = {};
   p.revision++; p.confirmed = false; p.completed = false;
   buildTemporal(p);
 }
@@ -149,6 +150,7 @@ function groupedDrivers(resp) {
 }
 async function runPredictions(p) {
   if (!p.input) return;
+  const revision = p.revision;
   busy.set(p.id, 'Scoring the confirmed chart…'); render();
   flowErrors.delete(p.id);
   try {
@@ -160,6 +162,8 @@ async function runPredictions(p) {
     for (const at of times) {
       const known = troponinObservations(p, at);
       const resp = await api('/predict', {...p.input, troponin_ng_l: known.map(o => o.value)});
+      if (p.revision !== revision || !patients.includes(p)) return;
+      workspaceModelStatus = resp.model_status;
       last = resp;
       if (resp.model_status !== 'ready') break;
       const top = groupedDrivers(resp).slice(0, 3).map(d => d.label + (d.log_odds > 0 ? ' ↑' : ' ↓')).join(', ');
@@ -175,12 +179,15 @@ async function runPredictions(p) {
     busy.delete(p.id); persist(); render();
   }
 }
-const modelAssessments = p => (p.temporal?.assessments || []).filter(a => a.origin === 'model').sort((a, b) => a.at - b.at);
+const modelAssessments = p => workspaceModelStatus === 'ready'
+  ? (p.temporal?.assessments || []).filter(a => a.origin === 'model').sort((a, b) => a.at - b.at)
+  : [];
 const latestModelAssessment = p => modelAssessments(p).at(-1) || null;
 /* A model point has no stored category: it is read from the current settings every time. */
 function assessmentCategory(a) { return !a ? 'unassessed' : a.origin === 'model' ? categoryFor(a.probability, a.prevalence) || 'unassessed' : a.category; }
 function patientCategory(p) { return assessmentCategory(latestModelAssessment(p)); }
-const scoreIsCurrent = p => p.confirmed && p.predictedRevision === p.revision && p.prediction?.model_status === 'ready';
+const scoreIsCurrent = p => workspaceModelStatus === 'ready' && p.confirmed &&
+  p.predictedRevision === p.revision && p.prediction?.model_status === 'ready';
 
 /* ---- page ---- */
 function noteSources(p) {
@@ -255,6 +262,14 @@ function renderChart(p) {
     e.preventDefault();
     const next = readInputForm(e.target), strip = x => JSON.stringify({...x, troponin_ng_l: []});
     if (strip(next) !== strip(p.input)) { p.revision++; p.completed = false; p.notes.push({type: 'Chart correction', text: 'Model input edited by the clinician before scoring.', revision: p.revision, time: new Date().toISOString()}); }
+    p.modelOverrides = {...(p.modelOverrides ?? {})};
+    for (const [key, value] of Object.entries(next)) {
+      if (key !== 'troponin_ng_l' && JSON.stringify(value) !== JSON.stringify(p.proposedInput?.[key])) {
+        p.modelOverrides[key] = value;
+      } else if (key !== 'troponin_ng_l' && JSON.stringify(value) !== JSON.stringify(p.input[key])) {
+        delete p.modelOverrides[key];
+      }
+    }
     p.input = next; p.confirmed = true; persist();
     runPredictions(p).then(() => { if (!flowErrors.has(p.id)) toast(p.prediction?.model_status === 'ready' ? 'Chart confirmed and scored.' : 'Chart confirmed. The model file is not loaded, so there is no estimate yet.'); });
   };

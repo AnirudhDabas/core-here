@@ -70,7 +70,7 @@ PLAN = TypeAdapter(Plan)
 
 class InterpretResponse(Turn):
     plan: Plan
-    model: str
+    model: str | None
     fallback: bool
     elapsed_ms: int
 
@@ -155,6 +155,7 @@ class CasePredictionRequest(VoiceSchema):
     analysis_run_id: Identifier
     facts: list[Fact] = Field(max_length=200)
     observations: list[ConfirmedTroponin] = Field(max_length=80)
+    model_overrides: ClinicalInput | None = None
 
 
 class CasePredictionResponse(VoiceSchema):

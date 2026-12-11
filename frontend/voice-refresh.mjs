@@ -44,6 +44,7 @@ export function createVoiceRefresh({readCase, installDerived, assess, client = v
     try {
       prediction = await client.predict({
         ...identity, facts: snapshot.facts, observations: snapshot.observations,
+        ...(snapshot.model_overrides ? {model_overrides: snapshot.model_overrides} : {}),
       }, run.abort.signal);
       if (!Object.keys(identity).every(key => prediction[key] === identity[key])) {
         throw new Error('Prediction did not match the current analysis run.');

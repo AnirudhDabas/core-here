@@ -50,7 +50,8 @@ def test_live_voice_router_acceptance(model, monkeypatch):
                 if result.status_code in (429, 503):
                     break
                 continue
-            timings.append(payload["elapsed_ms"])
+            if payload["model"] == model:
+                timings.append(payload["elapsed_ms"])
             plan = payload["plan"]
             if plan["action"] != expected or (target and plan.get("target") != target):
                 errors.append((index, plan["action"], plan.get("target")))
