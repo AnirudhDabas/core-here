@@ -45,19 +45,34 @@ function driversMarkup(p) {
 
 function voiceHandoverMarkup(p) {
   const draft = p.voiceAssessment;
-  let body = '<p>Confirmed voice updates refresh the clinician handover here.</p>';
+  let body = p.confirmed ? '<button type="button" class="button small" id="retryVoiceHandover">Build evidence-linked assessment</button>' :
+    '<p>Confirm the chart to build an evidence-linked assessment.</p>';
   if (draft?.case_revision === p.revision) {
-    if (draft.status === 'refreshing') body = '<p role="status">Facts updated. Refreshing the handover…</p><button type="button" class="button small" id="cancelVoiceHandover">Cancel refresh</button>';
-    if (draft.status === 'error' || draft.status === 'cancelled') {
-      body = `<p>${escapeHtml(draft.error ?? 'Handover refresh was cancelled.')}</p><button type="button" class="button small" id="retryVoiceHandover">Retry handover</button>`;
-    }
-    if (draft.status === 'draft') {
-      const entries = new Map((draft.result.context?.entries ?? []).map(item => [item.id, item.text]));
-      const lines = [...draft.result.points, ...draft.result.open_questions];
-      body = `<p><strong>${escapeHtml(draft.result.headline)}</strong></p>${lines.map(line => `<details><summary>${escapeHtml(line.text)}</summary><ul>${line.cites.filter(id => entries.has(id)).map(id => `<li>${escapeHtml(entries.get(id))}</li>`).join('')}</ul></details>`).join('')}`;
-    }
+    const entries = new Map((draft.result?.passages ?? draft.passages ?? []).map(item => [item.id, item]));
+    const facts = new Map(factsOf(p).map(fact => [fact.id, fact]));
+    const items = draft.items ?? draft.result?.items ?? [];
+    const diff = draft.result?.diff;
+    const pending = draft.status === 'refreshing';
+    const unavailable = ['error', 'cancelled', 'awaiting_review'].includes(draft.status);
+    body = pending ? '<p role="status">Refreshing the assessment. Affected items are awaiting review.</p><button type="button" class="button small" id="cancelVoiceHandover">Cancel refresh</button>' :
+      unavailable ? `<p role="status">${escapeHtml(draft.error ?? 'Affected items are awaiting review.')}</p><button type="button" class="button small" id="retryVoiceHandover">Retry assessment</button>` :
+      '<p>Current draft for clinician review.</p>';
+    if (draft.change?.reason) body += `<p><strong>Confirmed correction</strong> · ${escapeHtml(draft.change.reason)}</p>`;
+    const labels = {observation: 'Confirmed chart', calculation: 'Calculated', interpretation: 'Interpretation'};
+    body += items.map(item => {
+      if (item.review_status === 'awaiting_review') {
+        return `<div class="review-item"><h3>${escapeHtml(item.title)}</h3><p>Awaiting review</p></div>`;
+      }
+      const source = item.supporting_fact_ids.filter(id => facts.has(id))
+        .map(id => `<li>${escapeHtml(facts.get(id).source_text)}</li>`).join('');
+      const passages = item.supporting_passage_ids.map(id => entries.get(id)).filter(Boolean).map(ref =>
+        `<details><summary>${escapeHtml(ref.title)}</summary><blockquote>${escapeHtml(ref.relevant_span?.text ?? ref.text)}</blockquote>${ref.relevant_span ? `<details><summary>Full passage</summary><blockquote>${escapeHtml(ref.text)}</blockquote></details>` : ''}${/^https:\/\//.test(ref.url) ? `<a href="${escapeHtml(ref.url)}" target="_blank" rel="noopener noreferrer">Open source</a>` : ''}</details>`).join('');
+      return `<div class="review-item"><small>${labels[item.kind]}</small><h3>${escapeHtml(item.title)}</h3><p>${escapeHtml(item.text)}</p>${source ? `<details><summary>Supporting facts</summary><ul>${source}</ul></details>` : ''}${passages}</div>`;
+    }).join('');
+    if (!pending && diff?.changed_items.length) body += `<details><summary>Changes in this revision</summary><ul>${diff.changed_items.map(item => `<li>${escapeHtml(item.after?.title ?? item.before?.title)} · ${escapeHtml(item.why)}</li>`).join('')}</ul></details>`;
+    if (!pending && diff?.unresolved_information.length) body += `<div class="review-item"><h3>Unresolved information</h3><ul>${diff.unresolved_information.map(message => `<li>${escapeHtml(message)}</li>`).join('')}</ul></div>`;
   }
-  return `<section class="panel" id="voiceAssessment"><div class="panel-head"><div><h2>Handover draft</h2><p>For clinician review</p></div></div><div class="card-body">${body}</div></section>`;
+  return `<section class="panel" id="voiceAssessment"><div class="panel-head"><h2>Evidence-linked assessment</h2></div><div class="card-body">${body}</div></section>`;
 }
 
 function renderAssessment(p) {
@@ -73,7 +88,20 @@ function renderAssessment(p) {
   $('#patientContent .workspace-grid > .stack').insertAdjacentHTML('beforeend', voiceHandoverMarkup(p));
   if ($('#retryVoiceHandover')) $('#retryVoiceHandover').onclick = () => retryVoiceAssessment(p);
   if ($('#cancelVoiceHandover')) $('#cancelVoiceHandover').onclick = () => cancelVoiceAssessment(p);
-  $('#reviewAssessment').onclick = () => { if (!$('#reviewCheck').checked) { toast('Confirm the review checkbox first.'); return; } if (!p.confirmed) return; p.reviewedRevision = p.revision; persist(); render(); toast('Workspace reviewed.'); };
+  $('#reviewAssessment').onclick = () => {
+    if (!$('#reviewCheck').checked) { toast('Confirm the review checkbox first.'); return; }
+    if (!p.confirmed) return;
+    const assessment = p.voiceAssessment;
+    if (assessment?.case_revision === p.revision && assessment.status !== 'draft') {
+      toast('Resolve the items awaiting assessment review first.');
+      return;
+    }
+    if (assessment?.result?.case_revision === p.revision) {
+      assessment.items = assessment.result.items.map(item => ({...item, review_status: 'clinician_reviewed'}));
+      assessment.result = {...assessment.result, items: assessment.items};
+    }
+    p.reviewedRevision = p.revision; persist(); render(); toast('Workspace reviewed.');
+  };
   $('#completeEncounter').onclick = () => { if (p.reviewedRevision !== p.revision || !p.notes.length) return; p.completed = true; persist(); render(); toast('Encounter saved to ' + p.name + '’s local record.'); };
 }
 

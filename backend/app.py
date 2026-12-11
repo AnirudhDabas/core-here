@@ -17,6 +17,7 @@ from extraction.update import apply_update
 
 from backend import board, chart, context, evidence, model
 from backend.mapping import facts_to_input
+from backend.assessment import router as assessment_router
 from backend.voice import _origin as voice_origin, router as voice_router
 from backend.voice_prediction import predict_snapshot
 from backend.voice_schemas import CasePredictionRequest, CasePredictionResponse
@@ -144,4 +145,5 @@ def voice_prediction(body: CasePredictionRequest, request: Request) -> CasePredi
 
 # Last, so the API routes above win. Serves frontend/index.html at "/".
 app.include_router(voice_router)
+app.include_router(assessment_router)
 app.mount("/", StaticFiles(directory=REPO_ROOT / "frontend", html=True), name="frontend")

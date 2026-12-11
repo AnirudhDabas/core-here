@@ -10,7 +10,7 @@ from backend import model
 from backend.mapping import facts_to_input
 from backend.schemas import ClinicalInput, PredictResponse
 from backend.voice_provider import voice_error
-from backend.voice_schemas import CasePredictionRequest, CasePredictionResponse
+from backend.voice_schemas import CasePredictionRequest, CasePredictionResponse, ConfirmedTroponin
 from backend.voice_updates import _event_time, _HISTORICAL, _NUMBER
 
 WINDOW_HOURS = 6
@@ -23,7 +23,7 @@ def _fingerprint(value) -> str:
     return sha256(json.dumps(value, allow_nan=False, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
 
-def confirmed_input(body: CasePredictionRequest) -> ClinicalInput:
+def confirmed_observations(body: CasePredictionRequest) -> list[ConfirmedTroponin]:
     facts = {fact.id: fact for fact in body.facts}
     observations = body.observations
     if (len(facts) != len(body.facts) or len({o.id for o in observations}) != len(observations) or
@@ -41,14 +41,21 @@ def confirmed_input(body: CasePredictionRequest) -> ClinicalInput:
         ):
             raise voice_error(422, "invalid_observation", "A troponin observation conflicts with its confirmed fact.",
                               body.analysis_run_id)
-    eligible = sorted(
-        (o for o in observations if o.taken_at is not None and o.available_at is not None
-         and o.taken_at <= WINDOW_HOURS and o.available_at <= WINDOW_HOURS),
-        key=lambda o: (o.taken_at, o.available_at, o.id),
+    return sorted(
+        observations,
+        key=lambda o: (o.taken_at is None, o.taken_at or 0, o.available_at is None, o.available_at or 0, o.id),
     )
 
+
+def confirmed_input(body: CasePredictionRequest) -> ClinicalInput:
+    observations = confirmed_observations(body)
+    eligible = [
+        o for o in observations if o.taken_at is not None and o.available_at is not None
+        and o.taken_at <= WINDOW_HOURS and o.available_at <= WINDOW_HOURS
+    ]
+
     current_facts = []
-    for fact in facts.values():
+    for fact in body.facts:
         if fact.field == "troponin":
             continue
         if fact.field.startswith("ecg_") or fact.field == "respiratory_rate":

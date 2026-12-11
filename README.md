@@ -107,6 +107,14 @@ Open a patient and choose **Physician voice** in the pinned toolbar or beside **
 
 For the demo, open Mr. Shah and use **Chart & sources → Pull chart & extract facts → Confirm** before asking a case question or proposing an update. Say **Show me his troponin trend**, then **Could his kidney disease explain the elevated troponin?** Open the supporting excerpt. Say **We retrieved an ECG from twelve months ago. The same T-wave inversions and Q waves were already present**, review the comparison, and apply it once. The two original troponins stay in the chart and the handover refreshes separately. The estimate stays unavailable until an approved model artifact is loaded.
 
+### Evidence-linked assessment correction
+
+1. Open fictional Mr. Shah, pull and confirm his chart, then open **MI assessment** to see the confirmed lab values, calculated change, and cited draft.
+2. In **Physician voice**, type or say “Withdraw the 342 ng/L troponin result because it belongs to the wrong encounter.” Review the exact result and reason, then choose **Apply update**.
+3. The rise and its interpretation immediately move out of the current assessment. **Changes over time** keeps the original 342 ng/L result labeled **Withdrawn** with its reason. The assessment retains the 185 ng/L result and unrelated findings, and calls for a verified repeat measurement before assessing a trend.
+
+`POST /assessment/refresh` takes the confirmed snapshot, and optionally the previous assessment and confirmed correction. It returns typed items, exact citations, and a revision diff. Its public guideline collection uses excerpts from the 2022 ACC pathway, with Cohere Rerank 5 spans when available and full passages as a fallback. Command A+ drafts the interpretation. If drafting fails, affected items stay awaiting review and the workspace offers a retry. Prediction remains a separate call to the approved local model.
+
 ## Responsible use
 
 This project is for hackathon research and demonstration only. It is not intended to diagnose, rule out, or treat a heart attack, and must not be used to make real patient-care decisions. Any future clinical use would require appropriate clinical validation, safety review, and oversight.

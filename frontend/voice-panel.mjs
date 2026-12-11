@@ -5,7 +5,7 @@ const LABELS = {
   requesting_microphone: 'Requesting microphone permission…', recording: 'Recording…', encoding: 'Encoding audio…',
   transcribing: 'Transcribing…', transcribed: 'Transcript ready', interpreting: 'Interpreting…',
   proposing: 'Checking proposed facts…', answering: 'Looking for supporting evidence…',
-  awaiting_review: 'Review the proposed changes', applied: 'Facts updated. Assessment refresh is separate.',
+  awaiting_review: 'Review the proposed changes', applied: 'Reviewed update saved.',
   applying: 'Applying reviewed changes…', complete: 'Opened the requested view.', answered: 'Draft for clinician review.',
   editing: 'Edit the full transcript, then interpret it again.',
 };
@@ -112,8 +112,10 @@ export function mountVoicePanel(host, workspace) {
     get('cancel').textContent = ['awaiting_review', 'editing', 'clarifying'].includes(phase) ? 'Discard' : 'Cancel';
     const status = get('status');
     const appliedStatus = {refreshing: 'Facts updated. Refreshing the assessment…',
-      draft: 'Facts updated. A handover draft is ready for clinician review.',
-      error: 'Facts updated. Assessment refresh failed; retry from MI assessment.'}[current?.assessment?.status];
+      draft: 'Facts updated. The assessment draft is ready for clinician review.',
+      awaiting_review: 'Facts updated. Affected assessment items are awaiting review.',
+      cancelled: 'Facts updated. Resume assessment refresh from MI assessment.',
+      error: 'Facts updated. Retry the assessment refresh from MI assessment.'}[current?.assessment?.status];
     const message = turn?.error ?? turn?.message ?? (phase === 'applied' ? appliedStatus : null) ?? LABELS[phase] ?? '';
     if (status.textContent !== message) status.textContent = message;
     const replay = get('replay');
@@ -138,16 +140,17 @@ export function mountVoicePanel(host, workspace) {
     output.replaceChildren();
     if (phase === 'awaiting_review') {
       if (current?.model_available === false) {
-        output.append(element('p', 'Applying updates this chart and its handover. Prediction is currently unavailable.'));
+        output.append(element('p', 'Applying updates this chart and its assessment. Prediction is currently unavailable.'));
       }
       for (const operation of turn.proposal.operations) {
         const after = operation.after;
         const describe = fact => fact ? [fact.value || fact.status, fact.unit, fact.observed_time].filter(Boolean).join(' · ') : 'No existing fact';
         const card = element('section');
-        card.append(element('h4', after.field.replaceAll('_', ' ')),
-          element('p', describe(operation.before) + ' → ' + describe(after)),
-          element('p', operation.reason), element('blockquote', after.source_text));
-        if (after.field === 'troponin' && operation.kind === 'add_fact') {
+        const retracting = operation.kind === 'retract_observation';
+        card.append(element('h4', (after ?? operation.before).field.replaceAll('_', ' ')),
+          element('p', describe(operation.before) + ' → ' + (retracting ? 'Withdraw from the active chart' : describe(after))),
+          element('p', operation.reason), element('blockquote', retracting ? operation.source_quote : after.source_text));
+        if (after?.field === 'troponin' && operation.kind === 'add_fact') {
           const time = value => Number.isFinite(value) ? value + ' h after presentation' : 'Not stated';
           card.append(element('p', 'Collected · ' + time(operation.taken_at) + ' | Available · ' + time(operation.available_at)));
         }

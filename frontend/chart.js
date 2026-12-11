@@ -36,6 +36,18 @@ function tableOf(field) {
 }
 const fieldLabel = field => field.replace(/_/g, ' ');
 function factsOf(p) { return p.extraction?.facts || []; }
+function keepActiveFacts(p, facts) {
+  const retired = (p.voiceSourceEvents ?? []).flatMap(event => event.operations ?? [])
+    .filter(operation => operation.kind === 'retract_observation').map(operation => operation.before);
+  const normalize = value => (value ?? '').trim().replace(/\s+/g, ' ').toLowerCase();
+  return facts.filter(fact => !retired.some(old => {
+    if (fact.field !== old.field || Number(fact.value) !== Number(old.value) ||
+        normalize(fact.unit) !== normalize(old.unit)) return false;
+    const time = hoursOf(fact.observed_time), oldTime = hoursOf(old.observed_time);
+    if (time !== null && oldTime !== null) return time === oldTime;
+    return normalize(fact.source_text) === normalize(old.source_text);
+  }));
+}
 function chartTables(p) {
   const groups = Object.fromEntries(TABLES.map(t => [t.key, []]));
   factsOf(p).forEach(f => groups[tableOf(f.field)].push(f));
@@ -53,7 +65,7 @@ function hoursOf(text) {
 
 /* ---- timed observations for the Over time tab, built from the facts ---- */
 function buildTemporal(p) {
-  const kept = (p.temporal?.observations || []).filter(o => !o.fromNote);
+  const kept = (p.temporal?.observations || []).filter(o => !o.fromNote || o.retraction);
   const assessments = p.temporal?.assessments || []; // model points stay, shown as out of date until the chart is confirmed and rescored
   const observations = [];
   factsOf(p).filter(f => f.status === 'present').forEach(f => {
@@ -93,7 +105,7 @@ function buildTemporal(p) {
   p.temporal = {observations: [...observations, ...kept], assessments, corrections: p.temporal?.corrections || []};
 }
 function troponinObservations(p, at = 6) {
-  return (p.temporal?.observations || []).filter(o => /troponin/i.test(o.test) && Number.isFinite(o.value) &&
+  return (p.temporal?.observations || []).filter(o => !o.retraction && /troponin/i.test(o.test) && Number.isFinite(o.value) &&
     o.value >= 0 && (o.unit ?? '').replace(/\s/g, '').toLowerCase() === 'ng/l' &&
     Number.isFinite(o.takenAt) && Number.isFinite(o.availableAt) &&
     o.takenAt >= 0 && o.availableAt >= o.takenAt && o.availableAt <= Math.min(at, 6))
@@ -129,7 +141,7 @@ async function pullChart(p) {
   }
 }
 function applyExtraction(p, extraction, modelInput, mappingNotes) {
-  p.extraction = {facts: extraction.facts, rejected: extraction.rejected || p.extraction?.rejected || []};
+  p.extraction = {facts: keepActiveFacts(p, extraction.facts), rejected: extraction.rejected || p.extraction?.rejected || []};
   p.proposedInput = modelInput; p.input = structuredClone(modelInput); p.mappingNotes = mappingNotes || [];
   p.modelOverrides = {};
   p.revision++; p.confirmed = false; p.completed = false;
@@ -314,6 +326,7 @@ function renderChart(p) {
       }
     }
     p.input = next; p.confirmed = true; persist();
+    startConfirmedAssessment(p);
     runPredictions(p).then(() => { if (!flowErrors.has(p.id)) toast(p.prediction?.model_status === 'ready' ? 'Chart confirmed and scored.' : 'Chart confirmed. The model file is not loaded, so there is no estimate yet.'); });
   };
 }
