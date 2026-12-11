@@ -214,28 +214,10 @@ async function loadRecordingPlayers(p) {
   }
 }
 
-const reviewPrompts = [
-  {title:'Review serial troponin and ECG',note:'Reconcile the initial and repeat results and any prior ECG comparison.',source:'CCS-AMI classification',url:'https://ccs.ca/ccs-classification-of-acute-myocardial-infarction/'},
-  {title:'Review whether cardiology input is needed',note:'Document the clinician’s assessment and any consultation decision.',source:'Original prototype checklist'},
-  {title:'Review antiplatelet therapy',note:'Confirm the indication, home medication history, and relevant prerequisites.',source:'CCS/CAIC 2023 antiplatelet update',url:'https://onlinecjc.ca/article/S0828-282X%2823%2901841-X/fulltext'},
-  {title:'Review whether echocardiography is needed',note:'Document the clinical question and decision.',source:'Original prototype checklist'}
-];
-function checklistMarkup(p) {
-  return `<section class="panel"><div class="panel-head"><div><h2>Suggested next steps</h2><p>Illustrative review checklist · clinician decisions required</p></div><button class="button small" id="copyPlan">Copy to note</button></div><div class="card-body"><p class="tool-hint" style="margin-top:0">These restore the original prototype’s workflow. They are not generated or validated recommendations.</p>${p.id==='shah-demo'?reviewPrompts.map((item,i)=>`<label class="review-prompt"><input type="checkbox" data-plan="${i}" ${(p.selectedPlan||[]).includes(i)?'checked':''}><span><strong>${item.title}</strong><small>${item.note}</small>${item.url?`<a href="${item.url}" target="_blank" rel="noopener">${item.source} ↗</a>`:`<em>${item.source}</em>`}</span></label>`).join(''):'<p class="muted" style="font-size:12px">The original illustrative checklist is specific to Mr. Shah. Add patient-specific next steps in the session note.</p>'}<details style="margin-top:16px"><summary>Safety checks & source limitations</summary><div class="details-body">${p.id==='shah-demo'?'The supplied chart records eGFR 34 and home ASA 81 mg. Review renal considerations, medication history, and bleeding risk with the clinical reviewer. ':''}Guideline links are reference material; no applicable supporting passages have been retrieved or verified. Copying an item creates a draft, not an order.</div></details></div></section>`;
-}
 function mountClinicianTools(p) {
   if(activeTab==='assessment'){
-    const left=$('#patientContent .workspace-grid > .stack');
     const right=$('#patientContent .workspace-grid > .stack:last-child');
-    if(left){left.insertAdjacentHTML('beforeend',checklistMarkup(p));}
     if(right){right.insertAdjacentHTML('beforeend',driversMarkup(p));}
-    document.querySelectorAll('[data-plan]').forEach(input=>input.onchange=()=>{p.selectedPlan=Array.from(document.querySelectorAll('[data-plan]:checked')).map(el=>Number(el.dataset.plan));persist();});
-    $('#copyPlan').onclick=()=>{
-      const chosen=(p.selectedPlan||[]).map(i=>reviewPrompts[i]).filter(Boolean);
-      if(!chosen.length){toast('Select a review item to copy, or add your own plan in session notes.');return;}
-      appendEncounterDraft(p,'Draft review checklist (requires clinician review):\n'+chosen.map(item=>'• '+item.title).join('\n'));
-      setTab('encounter');toast('Selected items copied to this patient’s session draft.');
-    };
   }
 
 }

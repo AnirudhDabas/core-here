@@ -78,3 +78,15 @@ code{font-family:ui-monospace,Menlo,monospace;font-size:.92em;background:#f0f3ef
 .time-item-change em{color:#a3aeaa;margin-left:6px}
 @media(max-width:900px){.time-group-items{grid-template-columns:1fr}}
 .time-item-change{order:5}
+/* guidelines and points to review */
+.guidance-empty{font-size:13px;margin:0 0 8px}
+.guidance-source{display:inline-block;font-size:11px;font-weight:550;margin:4px 0}
+.review-item.drafted h3{font-size:13px}
+.review-question{font-weight:550}
+.guideline-quote{margin:10px 0 4px;padding:8px 12px;border-left:3px solid var(--brand);background:var(--tint);font-size:12px;line-height:1.55;border-radius:0 6px 6px 0}
+.unresolved-row{display:flex;justify-content:space-between;gap:14px;align-items:baseline;font-size:12px;padding:5px 0;border-bottom:1px dashed var(--line)}
+.unresolved-results:not(:empty){margin:8px 0 10px 12px}
+.external-tag{display:inline-block;font-size:10px;font-weight:600;letter-spacing:.04em;color:var(--mid);background:var(--mid-bg);padding:3px 8px;border-radius:99px;margin:0 0 6px}
+.review-item.external{border-left:3px solid #f0dfb8;padding-left:12px}
+.web-ask{margin-top:16px}.web-ask-form{display:flex;gap:8px}.web-ask-form input{flex:1;min-width:0}
+.cited-findings{margin:2px 0 8px;padding-left:18px;font-size:12px;line-height:1.5;color:var(--muted,#55605a)}

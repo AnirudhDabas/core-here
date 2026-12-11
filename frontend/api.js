@@ -11,7 +11,7 @@ async function api(path, body) {
   }
   if (!r.ok) {
     let detail = r.statusText;
-    try { const j = await r.json(); detail = typeof j.detail === 'string' ? j.detail : JSON.stringify(j.detail); } catch {}
+    try { const j = await r.json(); detail = typeof j.detail === 'string' ? j.detail : j.detail?.message || JSON.stringify(j.detail); } catch {}
     throw new Error(detail || 'HTTP ' + r.status);
   }
   return r.json();

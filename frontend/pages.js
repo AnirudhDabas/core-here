@@ -119,31 +119,3 @@ function renderSettings() {
   }
 }
 
-function mountGuidelines(p) {
-  const host = document.createElement('section');
-  host.className = 'panel';
-  host.innerHTML = '<div class="panel-head"><h2>CCS guideline passages</h2><button class="button small">Find passages</button></div><div class="card-body" aria-live="polite"></div>';
-  document.querySelector('#patientContent .workspace-grid > .stack').append(host);
-  const button = host.querySelector('button'), body = host.querySelector('.card-body');
-  button.disabled = !p.confirmed || !p.input;
-  body.textContent = button.disabled ? 'Confirm the chart to find related passages.' : 'Uses the confirmed findings and the current model estimate when available.';
-  button.onclick = async () => {
-    button.disabled = true;
-    body.textContent = 'Finding relevant passages…';
-    try {
-      const result = await api('/evidence/search', {question:'Which CCS guideline passages apply to these findings?', model_input:p.input, facts:factsOf(p), top_n:5});
-      if (!host.isConnected) return;
-      body.replaceChildren();
-      for (const passage of result.passages) {
-        const article = document.createElement('article'), link = document.createElement('a'), excerpt = document.createElement('p');
-        article.className = 'review-item';
-        link.textContent = passage.title; link.href = passage.url; link.target = '_blank'; link.rel = 'noopener';
-        excerpt.textContent = passage.text;
-        article.append(link, excerpt); body.append(article);
-      }
-      const details=document.createElement('details'), summary=document.createElement('summary'), text=document.createElement('p');
-      summary.textContent='Retrieval query'; text.textContent=result.query; details.append(summary,text); body.append(details);
-    } catch (error) { body.textContent = error.message; }
-    finally { button.disabled=false; }
-  };
-}

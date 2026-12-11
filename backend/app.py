@@ -15,7 +15,7 @@ from extraction.config import REPO_ROOT, has_live_access
 from extraction.extract import extract
 from extraction.update import apply_update
 
-from backend import board, chart, context, evidence, model, tables
+from backend import board, chart, context, evidence, model, tables, web_search
 from backend import ccs_retrieval
 from backend.translate import router as translation_router
 from backend.mapping import facts_to_input
@@ -136,18 +136,29 @@ def update_facts(body: UpdateRequest):
 
 @app.post("/evidence/search", response_model=EvidenceResponse)
 def evidence_search(body: EvidenceRequest):
-    findings = ccs_retrieval.fact_terms(body.facts)
-    probability = None
-    if body.model_input is not None:
-        findings = "; ".join(filter(None, [evidence.describe_findings(body.model_input), findings]))
-        probability = predict(body.model_input).probability
-    query = ccs_retrieval.case_query(body.question, findings, probability)
-    return _cohere(lambda: ccs_retrieval.retrieve(query, body.top_n))
+    """Excerpts from the closed CCS collection. Passages that cannot apply to these findings are removed in code,
+    and anything below the relevance floor is not returned, so the list can be empty."""
+    probability = predict(body.model_input).probability if body.model_input is not None else None
+    query = ccs_retrieval.build_query(body.question, body.model_input, body.facts, probability)
+    return _cohere(lambda: ccs_retrieval.retrieve(query, body.top_n, model_input=body.model_input, facts=body.facts))
+
+
+@app.post("/evidence/web", response_model=web_search.WebSearchResponse)
+def evidence_web(body: web_search.WebSearchRequest):
+    """On request only: search allow-listed sites for a question the CCS collection did not answer. The question is
+    scrubbed of names, dates and identifiers before it leaves; results are marked external and not reviewed."""
+    try:
+        return web_search.search_web(body)
+    except web_search.WebSearchError as e:
+        raise HTTPException(e.http_status, detail={"code": e.code, "message": e.message}) from e
 
 
 @app.post("/review/draft", response_model=ReviewResponse)
 def review_draft(body: ReviewRequest):
-    """Cohere drafts review items that cite the given facts and passages; unknown citations are dropped."""
+    """Cohere drafts review items from the whole case context and the given CCS passages. Each item must quote its
+    passage word for word; items that fail the quote, citation or wording checks are dropped and listed."""
+    if body.model_input is None:
+        raise HTTPException(422, "Review drafts need the confirmed model input.")
     known = {p["id"]: p for p in ccs_retrieval.catalog()}
     passages = []
     for submitted in body.passages:
@@ -155,7 +166,11 @@ def review_draft(body: ReviewRequest):
         if row is None or submitted.text != row["text"] or submitted.url != row["url"]:
             raise HTTPException(422, "Review drafts require passages retrieved from the CCS collection.")
         passages.append(submitted.model_copy(update=row))
-    return _cohere(lambda: evidence.draft_review_items(body.facts, passages))
+    artifact, source = current_model()
+    ctx = context.build(body.model_input, body.facts, body.patient_id, artifact, source or "")
+    if not passages:
+        return evidence.draft_from_context(ctx, passages, model_input=body.model_input)
+    return _cohere(lambda: evidence.draft_from_context(ctx, passages, model_input=body.model_input))
 
 
 @app.get("/chart/history", response_model=ChartHistory)

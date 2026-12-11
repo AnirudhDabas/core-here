@@ -145,21 +145,38 @@ class ReviewItem(BaseModel):
     id: str
     title: str
     review_question: str
-    why_it_applies: str
-    fact_ids: list[str]
+    why_it_applies: str = Field("", description="only from the older facts-only drafter; the current drafter does not explain")
+    findings: list[str] = Field([], description="text of the cited stated findings and context entries, copied by code")
+    guideline_quote: str = Field("", description="copied word for word from the passage in quote_passage_id; checked in code. "
+                                                 "Empty only for items from the older facts-only drafter")
+    quote_passage_id: str = Field("", description="the cited passage the quote was found in")
+    context_ids: list[str] = Field([], description="cited context entry ids (any layer: f*, m-*, g*, h-*, c*, x*) and stated-finding ids (s-*)")
+    fact_ids: list[str] = Field([], description="the cited ids that are today's note facts; kept for older clients")
     passage_ids: list[str]
     unresolved: list[str] = Field(description="what is still needed before acting on it")
     status: Literal["draft_for_clinician_review"] = "draft_for_clinician_review"
 
 
+class StatedFinding(BaseModel):
+    """A finding written by code from the confirmed model input, never by the language model."""
+
+    id: str = Field(description="s-troponin, s-ecg, s-symptoms")
+    text: str
+
+
 class ReviewRequest(BaseModel):
-    facts: list[Fact]
+    facts: list[Fact] = Field(default_factory=list, max_length=200)
     passages: list[Passage]
+    model_input: Optional[ClinicalInput] = Field(None, description="the confirmed model input; required for the context-based drafter")
+    patient_id: Optional[str] = Field(None, description="chart to look up; null = no chart history")
 
 
 class ReviewResponse(BaseModel):
     items: list[ReviewItem]
-    dropped: list[str] = Field([], description="drafted items removed because they cited a fact or passage that does not exist")
+    dropped: list[str] = Field([], description="drafted items removed by the checks, each with the reason")
+    reason: str = Field("", description="why there are no items, when there are none")
+    stated_findings: list[StatedFinding] = Field([], description="the code-written findings the drafter was given")
+    status: Literal["draft_for_clinician_review"] = "draft_for_clinician_review"
 
 
 class ChartItem(BaseModel):
