@@ -16,7 +16,7 @@ from backend.voice_schemas import (
     AnswerRequest, AnswerResponse, Identifier, InterpretRequest, InterpretResponse, Proposal, ProposalRequest,
     TranscribeResponse,
 )
-from backend.voice_updates import extract_proposal, retraction_proposal
+from backend.voice_updates import dated_troponin_proposal, extract_proposal, retraction_proposal
 
 router = APIRouter(prefix="/voice", tags=["voice"])
 identifier = TypeAdapter(Identifier)
@@ -131,9 +131,9 @@ async def interpret_route(body: InterpretRequest, request: Request) -> Interpret
 async def proposal_route(body: ProposalRequest, request: Request) -> Proposal:
     started = perf_counter()
     _origin(request, body.request_id)
-    retraction = retraction_proposal(body, started)
-    if retraction is not None:
-        return retraction
+    local = retraction_proposal(body, started) or dated_troponin_proposal(body, started)
+    if local is not None:
+        return local
     async with provider(body.request_id) as client:
         return await extract_proposal(body, client, started)
 

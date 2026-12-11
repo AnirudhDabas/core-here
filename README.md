@@ -115,6 +115,10 @@ For the demo, open Mr. Shah and use **Chart & sources → Pull chart & extract f
 
 `POST /assessment/refresh` takes the confirmed snapshot, and optionally the previous assessment and confirmed correction. It returns typed items, exact citations, and a revision diff. Its public guideline collection uses excerpts from the 2022 ACC pathway, with Cohere Rerank 5 spans when available and full passages as a fallback. Command A+ drafts the interpretation. If drafting fails, affected items stay awaiting review and the workspace offers a retry. Prediction remains a separate call to the approved local model.
 
+### Voice evaluation and replay
+
+Run the frozen fictional scenarios from the command line and open the standalone report to inspect the confirmation, assessment changes, and saved state transitions. The runner uses a separate FastAPI instance and the same JavaScript reducer as the workspace. [Windows commands and evaluation boundaries](evaluation/README.md)
+
 ## Responsible use
 
 This project is for hackathon research and demonstration only. It is not intended to diagnose, rule out, or treat a heart attack, and must not be used to make real patient-care decisions. Any future clinical use would require appropriate clinical validation, safety review, and oversight.

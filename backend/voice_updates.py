@@ -36,6 +36,20 @@ _RETRACTION_VALUE = re.compile(r"(?<![\d.-])(\d+(?:\.\d+)?)\s*(?=ng\s*/\s*l\b|na
 _WRONG_SOURCE = re.compile(r"\b(?:wrong|another|a different)\s+(?:encounter|visit|patient)\b|"
                             r"\b(?:entered|recorded|filed)\s+in\s+error\b", re.I)
 _RETRACTION_REASON = re.compile(r"\bbecause\s+(.+?)[.?!]*$", re.I | re.S)
+_LAB_VALUE = r"(?P<value>\d+(?:\.\d+)?)\s*(?:ng\s*/\s*l|nanograms?\s+per\s+lit(?:er|re)s?)"
+_LAB_COLLECTED = r"(?:collected|drawn|taken)\s+at\s+" + _HOUR
+_LAB_REPORTED = r"(?:reported|available|resulted)\s+at\s+" + _HOUR
+_DATED_TROPONIN = re.compile(
+    r"(?:please\s+)?(?:(?:record|add)\s+)?(?:repeat\s+)?troponin(?:\s+i)?\s+" +
+    _LAB_VALUE + r"\s+" + _LAB_COLLECTED + r"\s+and\s+" + _LAB_REPORTED + r"\s*\.?",
+    re.I,
+)
+_CORRECTED_DICTATION = re.compile(
+    r"(?:repeat\s+)?troponin(?:\s+i)?\s+" + _LAB_COLLECTED +
+    r"\s+was\s+\d+(?:\.\d+)?\s*,\s*sorry\s*,\s*" + _LAB_VALUE +
+    r"\s*,?\s*" + _LAB_REPORTED + r"\s*\.?",
+    re.I,
+)
 
 
 def _hour(match: re.Match | None) -> float | None:
@@ -239,6 +253,28 @@ def retraction_proposal(body: ProposalRequest, started: float) -> Proposal | Non
     operation = RetractionOperation(kind="retract_observation", fact_id=old.id, before=old,
                                     source_quote=body.transcript, reason=reason)
     return _proposal(body, [operation], [], started)
+
+
+def dated_troponin_proposal(body: ProposalRequest, started: float) -> Proposal | None:
+    """Handle complete single-result statements before general note extraction."""
+    text = body.transcript.strip()
+    match = _DATED_TROPONIN.fullmatch(text) or _CORRECTED_DICTATION.fullmatch(text)
+    if not match:
+        return None
+    _validate_request(body)
+    value = match["value"]
+    hour = _hour(_TAKEN.search(text))
+    # A correction to this utterance alone does not authorize replacing a chart result.
+    if _CORRECTED_DICTATION.fullmatch(text) and any(
+        fact.field == "troponin" and _event_time(fact.observed_time or "") == hour and
+        (not _NUMBER.fullmatch(fact.value) or float(fact.value) != float(value)) for fact in body.facts
+    ):
+        return _proposal(body, [], ["A different result is recorded at that time. State whether to correct the chart."],
+                         started)
+    draft = Fact(id="draft", field="troponin", value=value, unit="ng/L",
+                 observed_time=f"{hour:g} hours", status="present", source_text=body.transcript)
+    operation, problem = _troponin_operation(draft, body.facts, body.transcript, body.selected_observation_id)
+    return _proposal(body, [operation] if operation else [], [problem] if problem else [], started)
 
 
 async def extract_proposal(body: ProposalRequest, client, started: float) -> Proposal:
