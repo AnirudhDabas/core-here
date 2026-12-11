@@ -40,7 +40,7 @@ const scenes = [
     'The first six hours',
     'A second result changes the conversation.',
     'Move through the chart as the blood results arrive. A clinician at arrival and a clinician three hours later have different evidence.',
-    'At arrival, there is one troponin of 185. Move the clock to three hours and the repeat of 342 appears. That rise deserves review alongside the ECG and clinical history. The practical win is seeing when another look is warranted. We haven’t measured beds or dollars saved. Ammielle, how do we turn the chart into an estimate?',
+    'At arrival, there is one troponin of 185. Move the clock to three hours and the repeat of 342 appears. That rise deserves review alongside the ECG and clinical history. The practical win is seeing when another look is warranted. We haven’t measured beds or dollars saved. How do we turn the chart into an estimate?',
   ],
   [
     'cutoff',
@@ -61,7 +61,7 @@ const scenes = [
     'Held-out evaluation',
     'Did the probabilities hold up?',
     'The released grader evaluated 3,000 held-out encounters. Ranking patients and assigning credible probabilities are two separate tests.',
-    'On three thousand held-out encounters, 159 had an MI. The official grader reported an AUROC of point eight eight nine and a calibration slope of one point zero five five. The plot shows how predicted and observed risk align. These numbers describe the evaluated six-hour model. Ananya, where did those chart inputs come from?',
+    'On three thousand held-out encounters, 159 had an MI. The official grader reported an AUROC of point eight eight nine and a calibration slope of one point zero five five. The plot shows how predicted and observed risk align. These numbers describe the evaluated six-hour model. Where did those chart inputs come from?',
   ],
   [
     'quote',
@@ -75,7 +75,7 @@ const scenes = [
     'Cohere · retrieval',
     'A good citation can still be a poor fit.',
     'Cohere Embed 4 and Rerank 5 Pro find relevant Canadian Cardiovascular Society passages. The ECG and clinical context determine which guidance applies.',
-    'We filter the reviewed Canadian guidelines for applicability, then use Cohere Embed and Rerank to find relevant passages. Shah’s ECG has no ST elevation, which excludes this reperfusion passage. Try the search: if nothing clears the relevance threshold, we show that result. Anirudh, what if the clinician spots an error in the chart?',
+    'We filter the reviewed Canadian guidelines for applicability, then use Cohere Embed and Rerank to find relevant passages. Shah’s ECG has no ST elevation, which excludes this reperfusion passage. Try the search: if nothing clears the relevance threshold, we show that result. What if the clinician spots an error in the chart?',
   ],
   [
     'revision',
@@ -89,7 +89,7 @@ const scenes = [
     'Research · staged prediction',
     'Six hours is a window. Care starts earlier.',
     'We also tested models matched to the evidence available at four stages. Explore how cohort-level discrimination changed across the shift.',
-    'At arrival, the clinician has very little information. We tested a separate staged approach on the same held-out cohort. At arrival it reached point seven eight four AUROC, compared with point seven six three using the six-hour model on early data. These are cohort results. Maggie, what does each person at the bedside actually see?',
+    'At arrival, the clinician has very little information. We tested a separate staged approach on the same held-out cohort. At arrival it reached point seven eight four AUROC, compared with point seven six three using the six-hour model on early data. These are cohort results. What does each person at the bedside actually see?',
   ],
   [
     'handoff',

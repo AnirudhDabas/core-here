@@ -291,20 +291,17 @@ function showVisual() {
 function render() {
   stopSequence();
   const [id, kicker, title, dek, script] = scenes[scene];
-  const act = Math.floor(scene / 3),
-    speaker = presenters[scene];
+  const act = Math.floor(scene / 3);
   document.body.dataset.act = act;
   el('sectionLabel').textContent = kicker;
   el('headline').textContent = title;
   el('dek').textContent = dek;
-  el('presenter').textContent = speaker;
-  el('initial').textContent = speaker.charAt(0);
   el('counter').textContent = String(scene + 1).padStart(2, '0') + ' / 12';
   el('prev').disabled = scene === 0;
   el('next').textContent = scene === 11 ? '↺' : '→';
   el('next').setAttribute('aria-label', scene === 11 ? 'Restart presentation' : 'Next scene');
   el('script').textContent = script;
-  el('noteTime').textContent = time(scene * 25) + ' – ' + time((scene + 1) * 25) + '  ·  ' + speaker;
+  el('noteTime').textContent = time(scene * 25) + ' – ' + time((scene + 1) * 25);
   document.querySelectorAll('.acts button').forEach((b, i) => {
     if (i === act) b.setAttribute('aria-current', 'step');
     else b.removeAttribute('aria-current');

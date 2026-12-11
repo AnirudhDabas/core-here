@@ -35,6 +35,8 @@ with sync_playwright() as pw:
                 guide.locator('[data-guide=next]').click()
             p.wait_for_function("document.querySelector('.guide-status')?.textContent === ''", timeout=14000)
             assert guide.locator(".guide-count").inner_text() == f"{i+1:02d} / 16"
+            timing = guide.locator(".guide-credit strong").inner_text()
+            assert timing[:1].isdigit() and "·" not in timing, timing
             assert guide.locator('.guide-script').get_attribute('href').endswith(f'#stop-{i+1}')
             try:
                 p.wait_for_function("document.querySelector('.guide-ring')?.getBoundingClientRect().height > 5", timeout=12000)
