@@ -18,7 +18,7 @@ function renderInstrument(p) {
   const options = patients.map(item=>`<option value="${escapeHtml(item.id)}" ${item===p?'selected':''}>${escapeHtml(item.name)}</option>`).join('');
   $('#main').innerHTML = `<aside class="workspace-rail"><div class="rail-brand" role="img" aria-label="Dil-agent"><img class="dil-heart" src="dil-heart.svg" width="32" height="32" alt=""><strong>Dil-agent</strong></div>
   <nav class="tabs" aria-label="Case views">${tabs}</nav><button class="rail-tools" id="caseList"><span aria-hidden="true">☷</span> My patients</button></aside>
-  <div class="case-desk"><header class="desk-bar"><div class="view-switch"><details><summary aria-label="Choose workspace"><b class="desktop-crumb">Physician workspace</b><b class="mobile-crumb"><img class="dil-heart" src="dil-heart.svg" width="32" height="32" alt="">Dil-agent</b> <span aria-hidden="true">⌄</span></summary><nav aria-label="Workspaces"><a id="mobilePatientList" href="#main">My patients</a><a href="how.html">How it works ↗</a></nav></details><i>/</i>${surfaces.find(([id])=>id===activeTab)?.[1] || 'Case'}</div><div class="desk-actions">${roleLinks(p.id, 'physician')}<button id="devOpen" aria-label="Demo tools" title="Demo tools">Demo tools</button><button id="openPhysicianVoice" aria-controls="physicianVoice" aria-expanded="false">${micIcon} Copilot</button></div></header>
+  <div class="case-desk"><header class="desk-bar"><div class="view-switch"><details><summary aria-label="Choose workspace"><b class="desktop-crumb">Physician workspace</b><b class="mobile-crumb"><img class="dil-heart" src="dil-heart.svg" width="32" height="32" alt="">Dil-agent</b> <span aria-hidden="true">⌄</span></summary><nav aria-label="Workspaces"><a id="mobilePatientList" href="#main">My patients</a><a data-start-guide href="./?tour=1">Guided demo ↗</a><a href="how.html">How it works ↗</a></nav></details><i>/</i>${surfaces.find(([id])=>id===activeTab)?.[1] || 'Case'}</div><div class="desk-actions">${roleLinks(p.id, 'physician')}<button id="devOpen" aria-label="Demo tools" title="Demo tools">Demo tools</button><button id="openPhysicianVoice" aria-controls="physicianVoice" aria-expanded="false">${micIcon} Copilot</button></div></header>
   <section class="instrument-context"><div class="case-identity"><small>${escapeHtml(p.bed)}</small><div class="patient-picker"><h1>${escapeHtml(p.name)}</h1><span aria-hidden="true"></span><select id="switchCase" aria-label="Switch patient">${options}</select></div>
   <p>${escapeHtml([...demographics,p.reason].filter(Boolean).join(' · '))}</p><details class="encounter-facts"><summary>Encounter details</summary>${patientFacts(p)}</details></div><div class="record-state"><span>${p.confirmed?'Chart confirmed':'Chart unconfirmed'}</span><small>Revision ${p.revision}</small></div></section>
   ${nurseEscalationStrip(p)}<div class="case-columns"><div id="patientContent"></div><aside id="physicianVoiceSlot" aria-label="Copilot conversation"></aside></div></div>
@@ -91,12 +91,14 @@ function renderRisk(p) {
   const reviewTitle={refreshing:'Preparing assessment',awaiting_review:'Review updated findings',error:'Review assessment status',cancelled:'Resume assessment review'}[p.voiceAssessment?.status] || 'Review the current assessment';
   $('#patientContent').innerHTML=`<section class="risk-field">
     <div class="reading"><small class="micro">${label}</small>
-    <h2 class="${ready?'numeric':'score-state'}">${ready?pct(result.probability).replace('%','<small>%</small>'):status}</h2>
+    <h2 class="${ready?'numeric':'score-state'}">${ready?pct(result.probability,1).replace('%','<small>%</small>'):status}</h2>
     ${band ? `<span class="badge ${band}">${riskLabels[band]}</span>` : ''}<p>${escapeHtml(summary)}</p><button class="detail-link" id="explain" aria-expanded="false" aria-controls="explanation">Model details <span aria-hidden="true">⌄</span></button></div>
     ${encounterBrief(p,series)}</section>
     <div class="decision-prompt"><div><small class="micro">${p.confirmed?'Ask about this case':'Review chart to ask'}</small><button id="askClinicalQuestion">${escapeHtml(question)} <span aria-hidden="true">↗</span></button></div>
     <button class="copilot-stage" type="button" data-open-copilot aria-controls="physicianVoice"><copilot-ribbon></copilot-ribbon><span class="copilot-call"><i aria-hidden="true">∿</i> Ask the copilot <b aria-hidden="true">↗</b></span></button></div>
-    <div id="explanation" hidden>${ready?driversMarkup(p):'<h3>Model availability</h3><p>'+escapeHtml(reason)+'</p>'}<button class="detail-link" data-go="chart">Inspect chart sources</button></div>
+    <div id="explanation" hidden>${ready?driversMarkup(p):'<h3>Model availability</h3><p>'+escapeHtml(reason)+'</p>'}<details id="model-validation"><summary>Official model evaluation</summary><figure><a href="demo-art/held-out-evaluation.png" target="_blank" rel="noopener"><img src="demo-art/held-out-evaluation.png" alt="Held-out grading plot showing predicted and observed MI frequency"></a><figcaption>Approved model · 3,000 held-out encounters · 159 MI cases<br>AUROC 0.889 · Calibration slope 1.055</figcaption></figure><section class="timing-study" aria-label="Arrival-only research comparison"><small class="micro">Held-out research · Arrival-only inputs</small><h3>When the six-hour model is used at arrival</h3>
+    <dl>${[['Six-hour model',1.17],['Arrival-specific model',5.28],['Observed MI rate',5.30]].map(([label,value])=>`<div><dt>${label}</dt><dd><span class="timing-bar" style="--rate:${value/6*100}%"></span><strong>${value.toFixed(2)}%</strong></dd></div>`).join('')}</dl>
+    <p>Mean probabilities across 3,000 encounters. The arrival-specific model was evaluated separately.</p><a href="https://github.com/ammiellewb/ai-hackathon/blob/0dca408/docs/six-hour_model/v7/v7.md" target="_blank" rel="noopener">Study results ↗</a></section></details><button class="detail-link" data-go="chart">Inspect chart sources</button></div>
     ${p.confirmed && p.confirmedReviews?.at(-1)?.revision===p.revision ? revisionComparison(p) : ''}
     ${ready?factorsMarkup(p,result):''}
     <div class="risk-support"><figure class="lab-figure"><figcaption><div><small class="micro">${p.confirmed?'Confirmed results':'Admission note'}</small><h3>Troponin trend</h3></div><span>ng/L</span></figcaption>
@@ -200,9 +202,43 @@ function renderChanges(p){
   $('#patientContent').innerHTML='<section class="case-sheet"><small class="micro">Case history</small><h2>What changed</h2>'+
     (p.confirmedReviews || []).map((_,i)=>revisionComparison(p,i)).reverse().join('')+
     (events.length?events.map(n=>`<article><small>Revision ${escapeHtml(n.revision)} · ${escapeHtml(n.type)}</small><p>${escapeHtml(n.text)}</p></article>`).join(''):'<p>No confirmed edits to this case.</p>')+
-    voiceHandoverMarkup(p)+'</section>';
+    verdictHistoryMarkup(p)+voiceHandoverMarkup(p)+'</section>';
   if($('#retryVoiceHandover'))$('#retryVoiceHandover').onclick=()=>retryVoiceAssessment(p);
   if($('#cancelVoiceHandover'))$('#cancelVoiceHandover').onclick=()=>cancelVoiceAssessment(p);
+}
+
+function renderCutoffReading(p,series,at) {
+  // Earlier scores use the confirmed non-lab inputs and only the troponins available at that cutoff.
+  const snapshots=scoreIsCurrent(p) ? modelAssessments(p).filter(point=>
+    point.revision===p.revision && point.at<=at && Number.isFinite(point.probability) &&
+    !hasWithdrawnEvidence(p,point) && point.inputKey===temporalFingerprint(p,point.at)) : [];
+  const sampleTime=series.length ? Math.max(...series.map(o=>o.availableAt)) : 0;
+  const savedPoint=snapshots.findLast(item=>item.at===sampleTime);
+  // A voice refresh may return only the current prediction, without per-cutoff scores.
+  const inputValues=p.input?.troponin_ng_l;
+  const matchesInput=Array.isArray(inputValues) && inputValues.length===series.length &&
+    series.every((o,i)=>o.value===inputValues[i]);
+  const point=savedPoint ?? (matchesInput && scoreIsCurrent(p) && Number.isFinite(p.prediction.probability)
+    ? {at:sampleTime,probability:p.prediction.probability} : null);
+  const previous=point && snapshots.findLast(item=>item.at<point.at);
+  const delta=previous ? (point.probability-previous.probability)*100 : null;
+  const kind=p.prediction?.model?.kind;
+  const modelLabel=kind==='mock' ? 'Illustrative prediction' : 'MI probability';
+  const sample=series.at(-1);
+  const scale=$('#evidenceReplay .response-scale');
+  scale.hidden=!point;
+  if(point){
+    scale.style.setProperty('--prior',pct(previous?.probability ?? point.probability,3));
+    scale.style.setProperty('--score',pct(point.probability,3));
+  }
+  let comparison=p.confirmed?'Prediction unavailable at this cutoff':'Chart confirmation needed';
+  if(point) comparison=savedPoint?'First scored cutoff':'Current confirmed estimate';
+  if(previous) comparison=pct(previous.probability,1)+' → '+pct(point.probability,1)+' · '+
+    (delta>0?'+':'')+delta.toFixed(1)+' percentage points';
+  $('#cutoffReading').innerHTML=`<div class="cutoff-readings"><div><small>${modelLabel}</small><b class="cutoff-prob">${point?pct(point.probability,1):'—'}</b></div>
+    <div><small>Latest troponin</small><b>${sample?numberLabel(sample.value)+' <em>ng/L</em>':'—'}</b></div></div>
+    <p class="cutoff-change">${comparison}</p>
+    <p class="cutoff-method">Only the troponin inputs vary. All other confirmed inputs stay fixed.</p>`;
 }
 
 function renderEvidence(p) {
@@ -210,22 +246,34 @@ function renderEvidence(p) {
   const initial=temporalView(p).at;
   const times=[...new Set([0,1,2,3,4,5,6,initial,...observations.flatMap(o=>[o.takenAt,o.availableAt])
     .filter(t=>Number.isFinite(t) && t>=0 && t<=6)])].sort((a,b)=>a-b);
+  const sampleHours=[...new Set(troponinObservations(p).map(o=>o.availableAt))].sort((a,b)=>a-b);
   const ecg=factsOf(p).filter(f=>f.field.startsWith('ecg_'));
   $('#patientContent').innerHTML=`<section class="case-sheet"><small class="micro">${p.confirmed?'Confirmed chart':'Awaiting confirmation'} · First six hours</small>
     <h2 id="resultTrend" tabindex="-1">Troponin trend</h2>
+    <section id="evidenceReplay" aria-label="Troponin and model response"><div id="cutoffReading"></div>
+    <div class="response-scale" hidden aria-hidden="true"><span>0%</span><i><b></b><em></em></i><span>100%</span></div>
     <div class="evidence-clock"><label for="evidenceCutoff">Evidence available by <output id="cutoffLabel"></output></label>
     <input id="evidenceCutoff" type="range" min="0" max="${times.length-1}" step="1" value="${times.includes(initial)?times.indexOf(initial):times.length-1}">
     <div><span>Arrival</span><span>6 hours</span></div></div>
+    <div class="cutoff-choices" role="group" aria-label="Jump to a sample" ${sampleHours.length<2?'hidden':''}><button data-sample-cutoff="first" type="button">First sample</button><button data-sample-cutoff="latest" type="button">Latest sample</button></div></section>
     <div id="timedEvidence"></div>
     <details class="ecg"><summary>ECG findings and sources · full chart</summary>${ecg.map(f=>`<p>${escapeHtml(f.field.replaceAll('_',' '))} · ${escapeHtml(f.status)}<br>${escapeHtml(f.source_text)}</p>`).join('')||'<p>No findings extracted.</p>'}</details>
     <button class="detail-link" id="fullTimeline">Full timeline and result entry →</button></section>`;
   const slider=$('#evidenceCutoff');
+  const choices=Array.from(document.querySelectorAll('[data-sample-cutoff]'));
+  const sampleHour=button=>(button.dataset.sampleCutoff==='first'?sampleHours[0]:sampleHours.at(-1)) ?? 0;
+  for(const button of choices) button.onclick=()=>{
+    slider.value=times.indexOf(sampleHour(button));
+    showAvailable();
+  };
   function showAvailable() {
     const at=times[Number(slider.value)],series=troponinObservations(p,at);
     temporalView(p).at=at;
+    for(const button of choices) button.setAttribute('aria-pressed',String(at===sampleHour(button)));
     const time=at===0?'arrival':hourLabel(at);
     $('#cutoffLabel').textContent=time;
     slider.setAttribute('aria-valuetext',time);
+    renderCutoffReading(p,series,at);
     const pending=observations.filter(o=>Number.isFinite(o.takenAt) && o.takenAt>=0 && o.takenAt<=at &&
       (o.availableAt==null || o.availableAt>at));
     const future=observations.filter(o=>!series.includes(o) && Number.isFinite(o.value));

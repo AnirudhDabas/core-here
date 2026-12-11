@@ -98,9 +98,11 @@ with sync_playwright() as pw:
     listing = context.new_page()
     listing.goto(url+'/care.html?view=nurse')
     listing.locator('.pt-row').first.wait_for()
-    assert listing.locator('.pt-row').count() + listing.locator('.pt-quiet').count() == 8
+    total = listing.evaluate('CASES.length')
+    assert listing.locator('.pt-row').count() + listing.locator('.pt-quiet').count() == total
     assert listing.locator('.pt-quiet a.pull').count() == listing.locator('.pt-quiet').count()   # unpulled charts: one quiet line + Pull chart
-    assert 'Showing 8 of 8' in listing.locator('.assign.chip summary').inner_text()
+    assert f'Showing {total} of {total}' in listing.locator('.assign.chip summary').inner_text()
+    assert listing.locator('.pt-quiet a.pull').count() == listing.locator('.pt-quiet').count()   # unpulled charts: one quiet line + Pull chart
     assert 'call' in listing.locator('.pt-row').first.get_attribute('class')          # call-level flags sort first
     assert 'call' in listing.locator('.pt-row', has_text='Shah').get_attribute('class')  # Shah's new chest pain is call-level
     listing.screenshot(path=out/"nurse-list.png", full_page=True)

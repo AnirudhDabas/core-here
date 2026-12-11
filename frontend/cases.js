@@ -22,7 +22,13 @@ const CASES = [
   {id: 'demo0006', demoCareStatus: 'monitoring', fhirId: 'DEMO0006', name: 'Karim Haddad', initials: 'KH', bed: 'ED · Bed 06', reason: 'Leg swelling and reduced urine output',
     source: 'Fictional demo case DEMO0006', noteUrl: 'notes/demo0006.txt', arrivedMinutesAgo: 250},
   {id: 'demo0004', demoCareStatus: 'stable', fhirId: null, name: 'Minh Nguyen', initials: 'MN', bed: 'ED · Bed 15', reason: 'Sharp chest pain after exercise',
-    source: 'Fictional demo case DEMO0004', noteUrl: 'notes/demo0004.txt', arrivedMinutesAgo: 320}
+    source: 'Fictional demo case DEMO0004', noteUrl: 'notes/demo0004.txt', arrivedMinutesAgo: 320},
+  /* Team test patients for the live demo: no note or chart, used to try text check-ins, notes and the bedside survey
+     on our own phones. "Guest Test" is spare, for a judge's number. */
+  ...[['maggie', 'Maggie', 'MT', 'Test 1'], ['ammielle', 'Ammielle', 'AT', 'Test 2'], ['ani', 'Ani', 'AT', 'Test 3'],
+      ['mahek', 'Mahek', 'MT', 'Test 4'], ['ana', 'Ana', 'AT', 'Test 5'], ['guest', 'Guest', 'GT', 'Test 6']]
+    .map(([id, first, initials, bed], i) => ({id: 'test-' + id, fhirId: null, name: first + ' Test', initials, bed: 'ED · ' + bed,
+      reason: 'Demo test patient · text check-ins', source: 'Team test patient for the live demo (no chart)', arrivedMinutesAgo: 20 + i * 5})),
 ];
 /* Fictional follow-up used by the "Insert demo ECG update" button (extraction/fixtures/ecg_update.txt). */
 const DEMO_ECG_UPDATE = 'A prior ECG from 12 months earlier has now been retrieved. The clinician\'s comparison reports that the same T-wave inversions and pathological Q waves were present previously.';

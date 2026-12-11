@@ -63,12 +63,12 @@ function repeatCell(p, h) {
 }
 function rosterRiskCells(p, hours) {
   const a = visibleAssessment(p, hours);
-  let level = 'Not scored', tone = 'neutral', detail = '', reason = 'No current score';
+  let percentage = '', level = 'Not scored', tone = 'neutral', reason = 'No current score';
   if (scoreIsCurrent(p) && a && a.revision === p.revision && Number.isFinite(a.probability) && !hasWithdrawnEvidence(p, a)) {
     const category = assessmentCategory(a);
     level = {high: 'High risk', intermediate: 'Medium risk', low: 'Low risk'}[category] || 'Cut-offs not set';
     tone = category === 'unassessed' ? 'neutral' : category;
-    detail = (p.prediction?.model?.kind === 'mock' ? 'Illustrative · ' : '') + pct(a.probability) + ' · ' + hourLabel(a.at);
+    percentage = pct(a.probability, 1);
     reason = a.mainReason;
     if (!reason && a === latestModelAssessment(p)) reason = mainRiskReason(p.prediction);
     if (!reason) {
@@ -81,7 +81,7 @@ function rosterRiskCells(p, hours) {
   } else if (workspaceModelStatus !== 'ready') {
     reason = 'Model unavailable';
   }
-  return `<td><span class="badge ${tone}">${level}</span><small class="cell-sub">${escapeHtml(detail)}</small><span class="risk-reason">${escapeHtml(reason)}</span></td>`;
+  return `<td>${percentage ? `<strong class="roster-risk-percent">${percentage}</strong>` : ''}<span class="badge ${tone}">${level}</span><span class="risk-reason">${escapeHtml(reason)}</span></td>`;
 }
 /* Vitals a nurse recorded in the nurse view (nursing store). Shown as a flag only: they never change the
    chart or the model input. A call-level red flag is shown in red. */
@@ -113,8 +113,19 @@ function flagMarkup(f) {
   return f ? `<span class="roster-flag ${f.kind}"><span class="flag-dot" aria-hidden="true"></span>${escapeHtml(f.text)}</span>` : '';
 }
 
+/* What the patient has told us, as a sort key only: it never changes the model's estimate.
+   3: severe pain or a warning sign by text, voice or note · 2: pain rising, or no reply to check-ins
+   1: a flag from the bedside survey (feels worse, chest pain now, breathless, faint) · 0: nothing reported. */
+function patientConcern(p) {
+  const flags = p.painCheck?.flags || [];
+  if (flags.some(f => /^(Severe|Said by voice|In their note)/.test(f))) return 3;
+  if (flags.length) return 2;
+  const s = (p.patientSurveys || []).at(-1);
+  return s?.flags?.length ? 1 : 0;
+}
+
 /* Sorting */
-const ROSTER_SORTS = [['estimate', 'Highest estimate'], ['new', 'New results first'], ['troponin', 'Repeat troponin due'], ['window', 'Longest since arrival']];
+const ROSTER_SORTS = [['estimate', 'Highest estimate'], ['new', 'New results first'], ['patient', 'Patient concerns first'], ['troponin', 'Repeat troponin due'], ['window', 'Longest since arrival']];
 let rosterSort = 'estimate';
 function sortRoster(rows) {
   const h = new Map(rows.map(p => [p.id, elapsedHours(p)]));
@@ -123,6 +134,7 @@ function sortRoster(rows) {
   const due = p => { const r = repeatStatus(p, h.get(p.id)); return r.state === 'overdue' ? -1000 + r.dueIn : r.state === 'due' ? r.dueIn : 1000; };
   const since = p => h.get(p.id) ?? -1;
   const cmp = {
+    patient: (a, b) => patientConcern(b) - patientConcern(a) || est(b) - est(a),
     estimate: (a, b) => est(b) - est(a) || fresh(b) - fresh(a) || since(b) - since(a),
     new: (a, b) => fresh(b) - fresh(a) || est(b) - est(a),
     troponin: (a, b) => due(a) - due(b) || est(b) - est(a),

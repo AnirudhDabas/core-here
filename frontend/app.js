@@ -31,6 +31,14 @@ for (const seed of CASES) {
     patients.push(newPatient({...seed, arrivedAt: demoArrival(seed.arrivedMinutesAgo)}));
   }
 }
+// Reopen a finished demo shift without clearing notes, edited charts or discharge decisions.
+const returningDemoPatients = patients.filter(p => CASES.some(seed => seed.id === p.id) && p.careStatus?.id !== 'discharged');
+if (developmentMock && returningDemoPatients.length && returningDemoPatients.every(p => elapsedHours(p) >= WINDOW_HOURS)) {
+  for (const patient of returningDemoPatients) {
+    const seed = CASES.find(c => c.id === patient.id);
+    patient.arrivedAt = demoArrival(seed.arrivedMinutesAgo);
+  }
+}
 for (const patient of patients) {
   const start = Date.parse(patient.arrivedAt);
   const expired = elapsedHours(patient) >= WINDOW_HOURS;
@@ -98,7 +106,6 @@ function setTab(tab) {
 function render(){document.body.classList.toggle('in-case',Boolean(selectedId));const rs=document.getElementById('roleSwitch');if(rs)rs.innerHTML=roleLinks(view==='patients'?selectedId:null,'physician');closeConversationInput();cleanupToolUrls();sidebar(); if(!selectedId)syncWorkspaceVoice(null); if(view==='settings'){renderSettings();return;} if(!selectedId){$('#breadcrumb').innerHTML='Workspace <span>/</span> My patients';renderRoster();}else{const p=current();if(!p){showPatients();return;}markSeen(p);$('#breadcrumb').innerHTML=`My patients <span>/</span> ${escapeHtml(p.name)}`;renderPatient(p);}}
 function renderRoster(){
  $('#main').innerHTML=`<div class="board-head"><div><h1>My patients</h1><p class="board-sub" id="boardSub"></p></div><div class="board-actions"><button class="button small spark" id="handoffBtn" title="Cohere drafts a cited shift handoff from the board">Handoff summary</button><button class="button small" id="advanceClock" title="Demo: move the clock forward 30 minutes">◷ +30 min</button><button class="button primary small" id="addPatient"><span class="plus" aria-hidden="true">+</span>Add patient</button></div></div>
- <section class="arrival-window" aria-label="Six-hour case timeline"><div class="window-intro"><span class="kicker">Mr. Shah · Challenge encounter</span><h2>The first six hours</h2><p>Follow the troponin results from arrival through the six-hour chart window.</p><a href="how.html">Explore how Dil-agent works <span aria-hidden="true">↗</span></a></div><div><div class="window-status" id="windowStatus"></div><six-hour-window id="rosterWindow"></six-hour-window></div></section>
  <div class="kpis" role="group" aria-label="Filter patients" id="kpis"></div>
  <section class="panel board"><div class="board-toolbar"><label class="search"><span class="search-lens" aria-hidden="true"></span><input type="search" id="patientSearch" aria-label="Search patients by name, record ID, or location" placeholder="Search name, record ID, or bed…" value="${escapeHtml(query)}"></label><label class="sort-label">Sort by <select id="rosterSort">${ROSTER_SORTS.map(([id,label])=>`<option value="${id}" ${rosterSort===id?'selected':''}>${label}</option>`).join('')}</select></label></div><div id="directoryRows"></div><div class="table-foot"><span id="resultCount"></span><span>Likelihood is the model’s probability of MI at presentation from the first 6 h of information, scored once the chart is confirmed.${cutoffs(.05)?'':' Set Low/High cut-offs in Settings for labels.'}</span></div></section>${!storageAvailable?'<p class="notice">Browser storage unavailable. Changes are kept only for this session.</p>':''}`;
  $('#addPatient').onclick=()=>$('#newPatientDialog').showModal();
@@ -109,11 +116,6 @@ function renderRoster(){
  renderRows();
 }
 function renderRows(){
- const windowGraph = $('#rosterWindow'), shah = patients.find(p=>p.id==='shah-demo');
- if (windowGraph && shah) {
-   windowGraph.setReadings(troponinObservations(shah,6));
-   $('#windowStatus').textContent=shah.confirmed?'Confirmed chart':'Admission note · awaiting confirmation';
- }
  const scrollLeft = $('#directoryRows .table-wrap')?.scrollLeft || 0;
  watchBaseline();
  const active=patients.filter(isOnActiveRoster);
@@ -127,7 +129,7 @@ function renderRows(){
  const shahIndex=rows.findIndex(p=>p.id==='shah-demo');
  if(shahIndex>0)rows.unshift(...rows.splice(shahIndex,1));
  $('#resultCount').textContent=`Showing ${rows.length} of ${active.length} · ${ROSTER_SORTS.find(([id])=>id===rosterSort)[1].toLowerCase()}`;
- $('#directoryRows').innerHTML=rows.length?`<div class="table-wrap" role="region" aria-label="Patient table" tabindex="0"><table class="roster"><thead><tr><th>Patient</th><th>Status</th><th>Risk level</th><th>Since arrival <span class="th-sub">0 → 6 h</span></th><th>Repeat troponin</th><th>Next step</th></tr></thead><tbody>${rows.map(p=>{const h=hours.get(p.id),f=rosterFlag(p,h);return `<tr class="${f?.kind==='new'?'has-new':''}" data-row="${escapeHtml(p.id)}"><td><button class="patient-name person" data-patient="${escapeHtml(p.id)}"><span class="mini-avatar">${escapeHtml(p.initials)}</span><span><strong>${escapeHtml(p.name)}</strong> <small class="inline-meta">${escapeHtml([ageSex(p)==='chart not pulled'?'':ageSex(p),p.bed].filter(Boolean).join(' · '))}</small><small class="concern">${escapeHtml(p.reason)}</small>${flagMarkup(f)}${nurseFlagMarkup(p)}</span></button>${insightMarkup(p)}${typeof patientSaysMarkup==='function'?patientSaysMarkup(p):''}</td><td>${careStatusMarkup(p,h)}</td>${rosterRiskCells(p,h)}<td>${laneCell(p,h)}</td><td>${repeatCell(p,h)}</td><td>${actionMarkup(p,h)}</td></tr>`;}).join('')}</tbody></table></div>`:!active.length?'<div class="empty"><h3>No active patients</h3></div>':`<div class="empty"><h3>No matching patients</h3><p>Try another name or bed, or clear the filter.</p><button class="button" id="clearSearch">Clear search and filters</button></div>`;
+ $('#directoryRows').innerHTML=rows.length?`<div class="table-wrap" role="region" aria-label="Patient table" tabindex="0"><table class="roster"><thead><tr><th>Patient</th><th>Status</th><th>MI risk</th><th>Since arrival <span class="th-sub">0 → 6 h</span></th><th>Repeat troponin</th><th>Next step</th></tr></thead><tbody>${rows.map(p=>{const h=hours.get(p.id),f=rosterFlag(p,h);return `<tr class="${f?.kind==='new'?'has-new':''}" data-row="${escapeHtml(p.id)}"><td><button class="patient-name person" data-patient="${escapeHtml(p.id)}"><span class="mini-avatar">${escapeHtml(p.initials)}</span><span><strong>${escapeHtml(p.name)}</strong> <small class="inline-meta">${escapeHtml([ageSex(p)==='chart not pulled'?'':ageSex(p),p.bed].filter(Boolean).join(' · '))}</small><small class="concern">${escapeHtml(p.reason)}</small>${flagMarkup(f)}${nurseFlagMarkup(p)}</span></button>${insightMarkup(p)}${typeof patientSaysMarkup==='function'?patientSaysMarkup(p):''}</td><td>${careStatusMarkup(p,h)}</td>${rosterRiskCells(p,h)}<td>${laneCell(p,h)}</td><td>${repeatCell(p,h)}</td><td>${actionMarkup(p,h)}</td></tr>`;}).join('')}</tbody></table></div>`:!active.length?'<div class="empty"><h3>No active patients</h3></div>':`<div class="empty"><h3>No matching patients</h3><p>Try another name or bed, or clear the filter.</p><button class="button" id="clearSearch">Clear search and filters</button></div>`;
  $('#directoryRows').querySelectorAll('[data-patient]').forEach(b=>b.onclick=e=>{e.stopPropagation();openPatient(b.dataset.patient);});
  $('#directoryRows').querySelectorAll('[data-open]').forEach(b=>b.onclick=e=>{e.stopPropagation();openPatient(b.dataset.open);setTab(b.dataset.tab);});
  $('#directoryRows').querySelectorAll('[data-row]').forEach(r=>r.onclick=()=>openPatient(r.dataset.row));

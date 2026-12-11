@@ -32,28 +32,20 @@ const COMORBIDITIES = ['AIDS/HIV', 'Cerebrovascular disease', 'Chronic kidney di
    and none ship with the app: they are set on the Settings page and stored in this browser.
    mode 'relative': cut-offs are multiples of the group average (the MI rate in the model's
    training data), so they follow the model file. mode 'absolute': cut-offs are probabilities in %. */
-let settingsKey = 'better-settings-v1';
-const defaultSettings = () => ({mode: 'relative', low: null, high: null, setBy: '', setAt: null});
+const settingsKey = 'better-settings-v1';
+const defaultSettings = () => ({mode:'relative', low:null, high:null, setBy:'', setAt:null});
+const demoCategorySettings = Object.freeze({mode:'absolute', low:5, high:20, setBy:'Illustrative demo', setAt:null});
 let settings = defaultSettings();
 function loadCategorySettings(useDemoModel) {
-  const originalKey = 'better-settings-v1';
-  settingsKey = useDemoModel ? 'better-demo-settings-v1' : originalKey;
+  if (useDemoModel) {
+    settings = demoCategorySettings;
+    return;
+  }
   settings = defaultSettings();
   try {
     const saved = JSON.parse(localStorage.getItem(settingsKey));
-    if (saved && ['relative', 'absolute'].includes(saved.mode)) {
-      settings = {...settings, ...saved};
-      return;
-    }
-    if (useDemoModel) {
-      const previous = JSON.parse(localStorage.getItem(originalKey));
-      if (previous?.mode === 'absolute' && previous.low > 0 && previous.high > previous.low && previous.high <= 100) {
-        settings = {...settings, ...previous};
-        return;
-      }
-    }
-  } catch { /* Continue with the selected workspace defaults. */ }
-  if (useDemoModel) settings = {...settings, mode:'absolute', low:5, high:20, setBy:'Illustrative demo'};
+    if (saved && ['relative', 'absolute'].includes(saved.mode)) settings = {...settings, ...saved};
+  } catch { /* Use defaults when browser storage is unavailable. */ }
 }
 function saveSettings() { try { localStorage.setItem(settingsKey, JSON.stringify(settings)); } catch {} }
 
