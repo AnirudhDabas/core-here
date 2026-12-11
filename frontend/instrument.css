@@ -304,3 +304,11 @@ body:has(#illustrativeBanner:not([hidden])) {--model-strip:27px}
 
 .brief-row em {display:block;color:#bacbbd;font:normal 12px/1.4 system-ui;margin-top:2px}
 .brief-row strong {line-height:1.35}
+
+.view-switch {display:flex;align-items:center}
+.view-switch details {position:relative}
+.view-switch summary {cursor:pointer;list-style:none;padding:7px 4px 7px 0}
+.view-switch summary::-webkit-details-marker {display:none}
+.view-switch nav {position:absolute;z-index:8;top:100%;left:0;width:168px;background:#fffefa;border:1px solid var(--line);border-radius:10px;padding:4px;box-shadow:0 5px 14px #23332912}
+.view-switch a {display:block;color:var(--ink);padding:10px;border-radius:6px;font-size:14px;text-decoration:none}
+.view-switch a:hover,.view-switch a:focus-visible {background:#e7ede4}

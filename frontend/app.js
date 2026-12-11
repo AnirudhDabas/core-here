@@ -1,8 +1,7 @@
 'use strict';
 const $ = s => document.querySelector(s);
-const escapeHtml = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const developmentMock = window.modelHealth?.model_selection === 'mock';
-const storageKey = developmentMock ? 'six-hour-development-mock-v1' : 'six-hour-clinical-v1';
+const storageKey = clinicalStorageKey(window.modelHealth?.model_selection);
 $('#illustrativeBanner').hidden = !developmentMock;
 /* A patient starts as an identity and a pointer to today's note. Everything clinical is filled by the chart flow (chart.js). */
 function newPatient(seed){return {noteText:'',extraction:null,proposedInput:null,input:null,mappingNotes:[],history:null,prediction:null,predictedRevision:null,temporal:{observations:[],assessments:[]},revision:1,confirmed:false,reviewedRevision:null,notes:[],completed:false,...seed};}

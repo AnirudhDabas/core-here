@@ -8,6 +8,10 @@ The opening brief reads the same revisioned facts and active six-hour observatio
 
 **Production and demo use the approved model.** When its export is missing, the app displays “Prediction unavailable.” Development can explicitly select the team's mock artifact. Its percentage is labeled “Illustrative prediction.”
 
+## Patient and nurse workspaces
+
+Open a case and use the workspace menu in its top bar. **Patient view** explains confirmed heart tests in everyday language and lets patients prepare questions. **Nurse view** shows charted vitals, result timing, ECG sources and a copyable SBAR handoff. Both follow the same encounter in separate tabs. [Design research and walkthrough](docs/CARE_VIEWS.md)
+
 ## Open the physician copilot preview
 
 On Windows, after installing the environment below, run `./start-preview.ps1` from PowerShell and open http://127.0.0.1:8128. This starts the team's illustrative model in development mode. Open Mr. Shah’s chart, review the extracted inputs, confirm them and return to Risk for the model percentage and signed contributions.

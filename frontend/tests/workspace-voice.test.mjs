@@ -7,7 +7,7 @@ import {invalidateAssessment, previousAssessment} from '../assessment-state.mjs'
 
 const workspaceSource = await readFile(new URL('../workspace-voice.js', import.meta.url), 'utf8');
 const comparisonSource = await readFile(new URL('../revision-review.js', import.meta.url), 'utf8');
-const chartSource = await readFile(new URL('../chart.js', import.meta.url), 'utf8');
+const chartSource = (await Promise.all(['case-data.js','chart.js'].map(file => readFile(new URL('../'+file, import.meta.url), 'utf8')))).join('\n');
 const timelineSource = await readFile(new URL('../timeline.js', import.meta.url), 'utf8');
 
 function fixture() {

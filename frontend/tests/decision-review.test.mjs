@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {createContext,runInContext} from 'node:vm';
 
-const scripts=await Promise.all(['chart.js','chart-priorities.js','revision-review.js'].map(name=>
+const scripts=await Promise.all(['case-data.js','chart.js','chart-priorities.js','revision-review.js'].map(name=>
   readFile(new URL('../'+name,import.meta.url),'utf8')));
 function studyCase() {
   const p={id:'fictional',revision:1,confirmed:true,notes:[],input:{age:65,sex:'M',resp_rate_first:null,ecg:null},

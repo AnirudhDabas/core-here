@@ -105,14 +105,6 @@ function buildTemporal(p) {
   });
   p.temporal = {observations: [...observations, ...kept], assessments, corrections: p.temporal?.corrections || []};
 }
-function troponinObservations(p, at = 6) {
-  return (p.temporal?.observations || []).filter(o => !o.retraction && /troponin/i.test(o.test) && Number.isFinite(o.value) &&
-    o.value >= 0 && (o.unit ?? '').replace(/\s/g, '').toLowerCase() === 'ng/l' &&
-    Number.isFinite(o.takenAt) && Number.isFinite(o.availableAt) &&
-    o.takenAt >= 0 && o.availableAt >= o.takenAt && o.availableAt <= Math.min(at, 6))
-    .sort((a, b) => a.takenAt - b.takenAt);
-}
-
 /* ---- 1 + 2: pull the chart ---- */
 async function pullChart(p) {
   if (busy.has(p.id)) return;
