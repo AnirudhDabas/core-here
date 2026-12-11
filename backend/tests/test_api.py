@@ -32,6 +32,12 @@ def client(monkeypatch):
     return TestClient(app)
 
 
+def test_voice_module_served_as_javascript(client):
+    response = client.get("/voice-panel.mjs")
+    assert response.status_code == 200
+    assert response.headers["content-type"].split(";")[0] == "text/javascript"
+
+
 def test_shah_matches_notebook(client):
     r = client.post("/predict", json=SHAH).json()
     assert r["model_status"] == "ready" and r["imputed"] == []
