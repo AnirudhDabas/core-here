@@ -259,6 +259,7 @@ const S_ = {
   qTitle: 'Questions for your care team', qLead: 'Choose what you want to ask, and show the list when they come by.',
   qa: 'What do my test results mean when you look at them together?', qb: 'What changes should I tell you about right away?', qc: 'What is the next step, and when will we talk again?',
   ownQ: 'My own question', ownQPh: 'What else would you like to ask?', qSheet: 'My questions', qClose: 'Back to my visit',
+  watchReadings: 'Optional Apple Watch readings',
   sources: 'Information from MedlinePlus and Heart & Stroke.', privacy: 'Your answers go only to your care team at this hospital.',
 };
 const SYMS = ['chest_pain', 'spreading_pain', 'breathless', 'sweating', 'nausea', 'dizzy', 'cough_or_fever', 'tired', 'none'];
@@ -402,7 +403,8 @@ function render() {
       ${lang !== 'en' && Object.keys(tr).length ? `<p class="translated">${esc(t('translated'))}</p>` : ''}</div>${ILL.hero}</div>
     <div class="bell" role="note">${ILL.bell}<div><b>${esc(t('bellTitle'))}</b>${esc(t('bell'))}</div></div>
     <div id="surveyHost"></div>
-    ${testsBlock()}${nextBlock()}${heartBlock()}${questionsBlock()}`;
+    ${testsBlock()}${nextBlock()}${heartBlock()}${questionsBlock()}
+    <p><a href="watch.html" target="_blank" rel="noopener noreferrer">${esc(t('watchReadings'))} ↗</a></p>`;
   paintSurvey();
 }
 function bind() {
