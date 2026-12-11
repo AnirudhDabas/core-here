@@ -134,6 +134,8 @@ function tickRoster() {
   if (view === 'patients' && !selectedId && document.getElementById('directoryRows') && !document.activeElement?.matches?.('[data-care-status]')) renderRows();
   announceNewResults();
   queueWatch();
+  const hc = document.getElementById('hdrClock'), sp = selectedId && patients.find(x => x.id === selectedId);
+  if (hc && sp) hc.innerHTML = hdrClockText(sp);
 }
 setInterval(tickRoster, 30000);
 
@@ -640,4 +642,25 @@ function stopReplay() {
   clearInterval(replay.timer);
   replay = null;
   paintReplay();
+}
+
+
+/* ===== Patient header: the facts a clinician scans first, at a readable size ===== */
+const sexLabel = x => ({M: 'Male', F: 'Female'})[x] || x || '';
+function patientFacts(p) {
+  const h = elapsedHours(p), a = latestModelAssessment(p);   // same estimate as the rest of the record
+  const who = p.input ? [p.input.age != null ? `${p.input.age} y` : null, sexLabel(p.input.sex)].filter(Boolean).join(' · ') : '';
+  const left = WINDOW_HOURS - h, tone = left <= 0 ? 'late' : left <= 1 ? 'soon' : '';
+  return `<div class="identity-facts">
+    ${who ? `<span class="fact-chip strong">${escapeHtml(who)}</span>` : ''}
+    <span class="fact-chip strong"><span class="fc-k">Bed</span>${escapeHtml(p.bed.replace(/^ED · /, ''))}</span>
+    <span class="fact-chip ${tone}" id="hdrClock" title="Time since arrival in the 0 to 6 hour window">${hdrClockText(p)}</span>
+    ${a ? `<span class="fact-chip estimate"><span class="fc-k">MI estimate</span>${assessmentBadge(a)}</span>` : ''}
+    <span class="fact-chip review ${p.confirmed ? 'ok' : ''}"><span class="fc-k">Chart</span>${escapeHtml(reviewText(p).replace(/^Chart /, '').replace(/^./, c => c.toUpperCase()))}</span>
+    <span class="fact-chip muted" title="Record ID">ID ${escapeHtml(p.id)}</span>
+  </div>${p.reason ? `<p class="identity-concern"><span class="fc-k">Presenting</span>${escapeHtml(p.reason)}</p>` : ''}`;
+}
+function hdrClockText(p) {
+  const h = elapsedHours(p), left = WINDOW_HOURS - h;
+  return `<span class="fc-k">Arrived</span>${minutesLabel(h)} ago<span class="fc-sub">${left > 0 ? minutesLabel(left) + ' left in window' : 'past 6 h'}</span>`;
 }
