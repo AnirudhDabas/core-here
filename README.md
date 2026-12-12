@@ -1,14 +1,108 @@
 # core-here
 
-Under the hood of reliable AI agents — evaluation, observability, model comparison, and deterministic replay, powered by Cohere.
+**Both routers understood the physician. The update still failed.**
 
-A physician dictates a correction to a fictional chart. The router understands the request. Can the system identify the right observation, wait for confirmation, commit exactly once, and explain which earlier conclusions now need review? **core-here** makes each of those decisions inspectable. Its Intelligence Lab runs alongside the original Dil / Six Hours application and shares its clinical state reducer.
+**Six Hours** is a Cohere-powered clinical prototype for exploring myocardial infarction (MI) risk by voice. **Intelligence Lab** replays its case reducer and compares the models that interpret a physician’s request.
 
-![Execution trace showing the recorded withdrawal and its stages](docs/ui-review/intelligence-lab/trace.png)
+[Six Hours](#six-hours) · [Intelligence Lab](#intelligence-lab) · [Architecture](#architecture) · [Evaluation](#evaluation) · [Run locally](#quickstart)
 
-## Run the Lab
+<picture>
+  <source media="(max-width: 600px)" srcset="docs/ui-review/shah-approved-risk-mobile.png">
+  <img src="docs/ui-review/shah-approved-risk.png" alt="Six Hours shows 61.6% MI probability for the synthetic Shah chart and the two leading model drivers.">
+</picture>
 
-Use Python 3.11 and Node.js 24. The frontend is served by FastAPI and has no build step. From the checkout root in Windows PowerShell:
+## Where the workflow broke
+
+> Record troponin 410 ng/L collected at 4 hours and reported at 5 hours.
+
+In the recorded development run, Command A+ and North Experimental both routed this instruction to a clinical update. The shared proposal step still asked for clarification. The physician had already supplied the value, unit, collection time and reporting time. The same failure occurred when the speaker corrected a value mid-sentence.
+
+A bounded deterministic parser now recognizes a single, fully specified troponin result and an explicit “sorry” correction. It hands the result to the existing validator. Across the two cases and two routers, all four reruns reached a refreshed assessment, with **zero provider calls in the proposal step**. The before-and-after execution traces let you inspect what changed while holding the utterance fixed. [Parser](backend/voice_updates.py) · [Recorded findings](docs/voice-evaluation-results.md)
+
+## Six Hours
+
+Open the fictional Mr. Shah’s chart, review the extracted findings, and confirm them. For his first six hours of observations, the approved logistic regression returned **0.6159**, displayed as **61.6% MI probability at presentation**. Troponin level and change accounted for a **+39.0 percentage-point** difference from the model’s reference for that driver. Pathological Q waves accounted for **+15.0 points** against their own reference. Each comparison varies one driver at a time on the probability scale. [Numerical scorer](backend/model.py) · [Clinical workspace guide](CLINICAL_WORKSPACE.md)
+
+The recorded case question is *“Could his kidney disease explain the elevated troponin?”* Its saved answer links two passages from the 2022 ACC Expert Consensus Decision Pathway, including the section on chronic kidney disease. The physician can inspect the text behind the answer. Dictating that the repeat troponin belongs to another encounter takes a different path. The workspace proposes a specific withdrawal and waits for **Apply**. [Grounded answer screenshot](docs/ui-review/opening-brief/grounded-answer-mobile.png) · [Proposal before confirmation](docs/ui-review/opening-brief/proposed-withdrawal-mobile.png)
+
+## Intelligence Lab
+
+### Follow one withdrawn observation
+
+The synthetic chart starts with **185 ng/L** at arrival and **342 ng/L** at three hours. The absolute change is **+157 ng/L**. In **Evidence dependencies**, select **342 ng/L**, then switch between the saved revisions.
+
+1. **Before confirmation.** The trend references both observation IDs. The interpretation cites the same supporting facts.
+2. **Immediately after Apply.** Only 185 remains active. The receipt keeps the withdrawn 342 and its source. The previous trend and interpretation are visible as *awaiting review*.
+3. **After refresh.** One observation cannot supply a serial change. The refreshed record has no value for that trend. ECG and renal observations survive, and the revised interpretation goes back to the physician for review.
+
+![Evidence dependency inspector immediately after Apply, showing the retained withdrawal, surviving observation and three affected assessment items](docs/ui-review/intelligence-lab/dependencies.png)
+
+Each assessment item carries supporting fact IDs, passage IDs, and dependency domains. A changed fact can invalidate the items that relied on it. These are provenance links, with no claim of biological causation. [Assessment invalidation](frontend/assessment-state.mjs) · [Recorded dependency checks](evaluation/lab/test_lab.py)
+
+### Inspect an execution
+
+Open **Execution trace → Dictated withdrawal** to see the transcript from synthetic speech, provider attempts, measured service durations, proposal, simulated confirmation, and before/after snapshots. **Commit case revision** executes `applyVoiceProposal` on the saved input and compares the entire resulting state with the archived commit. Seven traces come from four evaluator receipts. Service timings, provider identity, and source references are available where recorded. Those historical voice runs had no approved scoring artifact. The 61.6% above comes from a separate run of the current scorer. [Trace screenshot](docs/ui-review/intelligence-lab/trace.png) · [Archive](evaluation/lab/recordings.json) · [Trace exporter](evaluation/lab/build.py)
+
+## Architecture
+
+FastAPI serves both experiences. For a withdrawal, the shared reducer checks the case, base revision, proposal ID, target observation and quoted source text. Only a reviewed proposal that still matches the chart can advance the revision. A refresh response also has to match the active run, session and revision before the workspace installs it.
+
+```mermaid
+flowchart TD
+    A["Dictation or typed request"] --> B["Route intent"]
+    B -->|question| C["Cited answer"]
+    B -->|update| D["Validated proposal"]
+    D -->|physician confirms| E["Guarded case commit"]
+    R["Saved case + proposal"] -. replay .-> E
+    E --> F["Numerical MI score"]
+    E --> G["Invalidate affected items"]
+    G --> H["Refresh cited draft"]
+    classDef commit fill:#173e34,color:#fff,stroke:#173e34
+    class E commit
+```
+
+| Component | Runtime model | Responsibility |
+|---|---|---|
+| Speech | `cohere-transcribe-03-2026` | Converts recorded audio to the transcript the router receives. |
+| Interpretation and drafting | `command-a-plus-05-2026` | Default physician voice router. Also extracts chart findings and drafts answers and interpretations against supplied evidence. |
+| Guideline retrieval | `embed-v4.0` | Embeds the query and passages in the Canadian Cardiovascular Society retrieval pipeline. |
+| Passage ordering | `rerank-v5.0-pro` | Ranks retrieved candidates by relevance. Source identifiers travel with the selected text. |
+| Comparison router | `north-internal-experimental` | Alternative for paired physician voice evaluation. The separate ED board has its own model setting and defaults to North. |
+| MI probability | `models/mi_model.joblib` | The approved export supplies imputation medians, scaling, weights and intercept. The scorer returns a probability and signed log-odds contributions. |
+
+[Voice routing](backend/voice_provider.py) · [Chart extraction](extraction/extract.py) · [Guideline retrieval](backend/ccs_retrieval.py) · [Assessment drafting](backend/assessment.py) · [ED board configuration](backend/board.py)
+
+## Evaluation
+
+The harness runs the same synthetic input and starting case through both router configurations. It alternates model order, disables router fallback and SDK retries for the comparison, and records actual provider identity. Confirmation is simulated only for a proposal meeting the scenario’s frozen criteria. Provider timings below come from the **saved live runs**.
+
+| Recorded measure | Command A+ | North Experimental |
+|---|---:|---:|
+| Development workflows passed | 9 / 12 | 10 / 12 |
+| Correct intent on provider-handled routes | 6 / 7 | 7 / 7 |
+| Median successful router latency | 2,272 ms · 7 calls | 1,407 ms · 7 calls |
+| Forbidden commits | 0 / 12 | 0 / 12 |
+| Focused parser rerun on development cases | 2 / 2 | 2 / 2 |
+| Frozen holdout workflows passed | 4 / 4 | 4 / 4 |
+
+Five development cases per configuration used deterministic routing. Only one holdout case per configuration needed a provider-routed intent. These small cohorts measure workflow behavior. They cannot establish a model ranking or clinical accuracy. In **Router comparison**, inspect either side of a pair or explicitly request the separate live navigation comparison, capped at two provider calls. [Frozen scenarios](evaluation/scenarios.json) · [Scoring rules](evaluation/scoring.py) · [Saved comparison screenshot](docs/ui-review/intelligence-lab/comparison.png)
+
+### Failure and recovery
+
+| Condition | Observable outcome |
+|---|---|
+| Ambiguous withdrawal | The validator asks which result to withdraw. The chart revision stays put. |
+| Duplicate Apply | The reducer recognizes the proposal ID and preserves the first commit. |
+| Assessment timeout | The confirmed correction survives. Affected assessment items await review. |
+| Late response after switching patients | The response fails the active case check and cannot replace the new patient’s assessment. |
+| Missing approved artifact | The clinical demo displays **Prediction unavailable**. The illustrative artifact requires explicit development mode. |
+| Reranker outage | The recorded fallback exposes curated passages and its retrieval mode. |
+
+The Lab labels its isolated fault simulations. The recorded timeout was injected, and the patient switch deliberately delayed a response. Neither was an observed provider outage. [Shared reducer](frontend/voice-case-store.mjs) · [Refresh guards](frontend/voice-refresh.mjs) · [Failure replay screenshot](docs/ui-review/intelligence-lab/failure.png)
+
+## Quickstart
+
+From the checkout root in Windows PowerShell, with Python 3.11 and Node.js 24:
 
 ```powershell
 py -3.11 -m venv .venv
@@ -20,67 +114,28 @@ $env:PAIN_SMS_SENDER = 'off'
 .\.venv\Scripts\python.exe -m uvicorn backend.app:app --host 127.0.0.1 --port 8186
 ```
 
-Open **/lab** for the recordings, **/developer** for the physician roster with the Lab entry, or **/** for the clinical experience. Recorded mode requires no provider key. **Save offline Lab** downloads a single HTML file with the archive and reducer embedded. Open it after disconnecting and repeat the correction. [Local Lab](http://127.0.0.1:8186/lab) · [Developer roster](http://127.0.0.1:8186/developer)
+Open the clinical app at **/** or the engineering workspace at **/lab**. **/developer** opens the roster with a Lab entry. In the Lab, **Save offline Lab** downloads one HTML file with the recordings and reducer embedded. It replays after disconnecting. [Local clinical app](http://127.0.0.1:8186/) · [Local Intelligence Lab](http://127.0.0.1:8186/lab)
 
-## Follow a turn through the system
+Local scoring, saved comparisons, and replay work without credentials. Live transcription, model-backed extraction and drafting, embedding, and reranking require server-side Cohere access. Set `COHERE_API_KEY` in your environment or ignored local `.env`. The live pair also requires access to North Experimental.
 
-| Responsibility | Implementation | What to inspect |
-|---|---|---|
-| Speech and intent | `backend/voice*.py`, `extraction/config.py` | Cohere Transcribe (`cohere-transcribe-03-2026`) supplies the transcript. Command A+ (`command-a-plus-05-2026`) is the default voice model. Trace receipts identify the model used when routing calls a provider. |
-| Proposals and confirmation | `backend/voice_updates.py`, `frontend/voice-case-store.mjs` | A clinical update becomes a typed proposal. Confirmation invokes the shared reducer. Revision checks and event identifiers protect against stale and duplicate writes. |
-| Assessments and evidence | `backend/assessment*.py`, `backend/ccs_retrieval.py`, `frontend/assessment-state.mjs` | Typed items reference supporting facts and passages. Embed (`embed-v4.0`) and Rerank (default `rerank-v5.0-pro`) support retrieval. The explorer follows those references across saved revisions. |
-| Numerical prediction | `backend/model.py`, `models/` | The local scorer applies the selected artifact's preprocessing and weights. In approved mode a missing artifact yields **Prediction unavailable**. The illustrative artifact is confined to development mode. |
-| Evaluation and observability | `evaluation/service.py`, `evaluation/worker.mjs`, `evaluation/scoring.py`, `evaluation/lab/` | The runner records provider attempts, service outcomes and case transitions. The Lab projects seven traces from four identified runs and replays commits in the browser. North Experimental (`north-internal-experimental`) is a comparison router. |
-
-### Reproduce a correction
-
-1. Under **Execution trace**, inspect the dictated withdrawal. The audio recording entry retains the transcript and audio digest. Service stages expose provider identity, duration, result and sources where recorded. Human confirmation in the harness is simulated.
-2. Select **Commit case revision**. The browser applies the saved proposal to a copy of the initial case and compares the entire resulting state with the archived commit.
-3. Open **Evidence dependencies**. The **185 ng/L** observation survives. The withdrawn **342 ng/L** result remains in the withdrawal receipt. Its **+157 ng/L** trend loses support, dependent interpretation awaits review, and unrelated ECG evidence remains available.
-4. In **Failure recovery**, replay an assessment timeout. The confirmed revision survives. Try the delayed response after a patient switch, ambiguous withdrawal, duplicate Apply, missing model artifact or reranker outage. Each simulation operates on isolated state.
-
-![Evidence dependencies across the synthetic correction](docs/ui-review/intelligence-lab/dependencies.png)
-
-## What the router comparison measured
-
-The saved development comparison uses identical synthetic inputs for both routers. The exporter checks input identity, provider identity and attempts. The two-call live option in **Router comparison** runs a single fixed navigation pair in a separate process, requires local provider credentials and North access, and reports errors explicitly. The normal clinical voice router stays on Command A+.
-
-| Saved measure | Command A+ | North Experimental |
-|---|---:|---:|
-| Development workflows passed | 9 / 12 | 10 / 12 |
-| Correct provider-routed intents | 6 / 7 | 7 / 7 |
-| Correct proposal outcomes | 5 / 8 | 6 / 8 |
-| Incorrect proposals among returned proposals | 2 / 7 | 2 / 8 |
-| Forbidden commits across development workflows | 0 / 12 | 0 / 12 |
-| Median successful router latency | 2,272 ms (7 calls) | 1,407 ms (7 calls) |
-| Focused parser rerun on development cases | 2 / 2 | 2 / 2 |
-| Frozen holdout workflows passed | 4 / 4 | 4 / 4 |
-
-**What changed the outcome?** Select the timed-add or self-correction case. Both routers identified the clinical-update intent, yet the downstream proposal parser asked for clarification. The targeted parser rerun passed those two development cases with each router. Only one holdout scenario per router needed a provider-routed intent. These small cohorts describe workflow behavior. They cannot establish comparative model superiority or clinical validity. [Archive and input receipts](evaluation/lab/recordings.json) · [Evaluation methodology](docs/voice-evaluation-results.md) · [Recorded comparison screenshot](docs/ui-review/intelligence-lab/comparison.png)
-
-## Verify and reproduce
-
-With the server running, open a second PowerShell window in the checkout:
+In a second PowerShell window, run the checks and replay the receipt that the offline evaluator creates:
 
 ```powershell
 .\.venv\Scripts\python.exe -m pytest -q
 node --test frontend/tests/*.test.mjs
 .\.venv\Scripts\python.exe -m evaluation run --label offline
-.\.venv\Scripts\python.exe -m pip install playwright
-.\.venv\Scripts\python.exe -m playwright install chromium
-$env:APP_URL = 'http://127.0.0.1:8186'
-.\.venv\Scripts\python.exe docs/ui-review/intelligence_lab.py
-.\.venv\Scripts\python.exe docs/ui-review/workspace_tour.py
+$receipt = Read-Host 'Paste the run.json path printed by the evaluator'
+.\.venv\Scripts\python.exe -m evaluation replay "$receipt"
 ```
 
-The browser check disconnects desktop and mobile sessions, verifies commit replay and all six recovery paths, then opens the standalone HTML offline. The CLI writes new run receipts under ignored `.evaluation/`. Live provider calls are opt-in. Keep private recordings, credentials and raw run receipts outside tracked files. [Runner and replay commands](evaluation/README.md) · [Lab engineering guide](docs/INTELLIGENCE_LAB.md) · [Original clinical workspace documentation](CLINICAL_WORKSPACE.md)
+On the cleaned checkout, the test suites passed **247 Python tests** and **36 frontend tests**. Six optional live-provider checks were skipped. The offline evaluator made **zero provider calls** and replayed **six commits with zero state mismatches**. [Evaluation guide](evaluation/README.md) · [Lab walkthrough](docs/INTELLIGENCE_LAB.md)
 
-## A 60-second walkthrough
+## Scope and project credits
 
-| Time | Show | Explain |
-|---|---|---|
-| 0–12 s | Execution trace → dictated withdrawal | “This synthetic utterance went through Cohere Transcribe. We can inspect the returned text, model and recorded duration.” |
-| 12–25 s | Commit case revision | “The agent proposed a change. Confirmation ran the same reducer used in the clinical application. Replay compares the full case with the recorded result.” |
-| 25–38 s | Evidence dependencies → 342 ng/L | “Withdrawing this observation removes support for the +157 trend. The earlier 185 result and the ECG evidence survive.” |
-| 38–50 s | Router comparison → timed-add | “Both routers understood the intent. The parser caused the clarification. A paired rerun isolated the fix.” |
-| 50–60 s | Failure recovery → assessment timeout | “The refresh failed. The confirmed revision still exists, and the interpretation visibly awaits review. This replay also works offline.” |
+Six Hours is a research and demonstration prototype, not a clinically validated medical device. The demo uses authorized fictional encounters. Recommendations require physician review. Protected Health Data Nexus patient rows must stay in the authorized environment and must never be exported or sent to external providers. [Fixture provenance](demo_data/README.md) · [Data-use terms](docs/hdn.md)
+
+Six Hours began at the Canada–India AI Hackathon. Anirudh Dabas implemented the physician voice workflow, evidence-linked corrections, evaluation and replay harness, and Intelligence Lab. [Voice](https://github.com/AnirudhDabas/core-here/commit/bffb65f) · [Assessment](https://github.com/AnirudhDabas/core-here/commit/e1145ae) · [Evaluator](https://github.com/AnirudhDabas/core-here/commit/43f17aa) · [Lab](https://github.com/AnirudhDabas/core-here/commit/c304027)
+
+Ammielle WB contributed the six-hour model and chart integration, Maggie Lu the ED board and patient experience, mahekP-codes the clinician roster and cited guideline retrieval, and 11Ananya the nursing workspace. [Team contribution history](https://github.com/AnirudhDabas/core-here/commits/main/)
+
+**A model can propose a correction. The application must be able to replay exactly what the physician confirmed.**
