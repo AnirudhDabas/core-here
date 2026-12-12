@@ -134,7 +134,7 @@ On the cleaned checkout, the test suites passed **247 Python tests** and **36 fr
 
 Six Hours is a research and demonstration prototype, not a clinically validated medical device. The demo uses authorized fictional encounters. Recommendations require physician review. Protected Health Data Nexus patient rows must stay in the authorized environment and must never be exported or sent to external providers. [Fixture provenance](demo_data/README.md) · [Data-use terms](docs/hdn.md)
 
-Six Hours began at the Canada–India AI Hackathon. Anirudh Dabas implemented the physician voice workflow, evidence-linked corrections, evaluation and replay harness, and Intelligence Lab. [Voice](https://github.com/AnirudhDabas/core-here/commit/bffb65f) · [Assessment](https://github.com/AnirudhDabas/core-here/commit/e1145ae) · [Evaluator](https://github.com/AnirudhDabas/core-here/commit/43f17aa) · [Lab](https://github.com/AnirudhDabas/core-here/commit/c304027)
+Anirudh Dabas implemented the physician voice workflow, evidence-linked corrections, evaluation and replay harness, and Intelligence Lab. [Voice](https://github.com/AnirudhDabas/core-here/commit/bffb65f) · [Assessment](https://github.com/AnirudhDabas/core-here/commit/e1145ae) · [Evaluator](https://github.com/AnirudhDabas/core-here/commit/43f17aa) · [Lab](https://github.com/AnirudhDabas/core-here/commit/c304027)
 
 Ammielle WB contributed the six-hour model and chart integration, Maggie Lu the ED board and patient experience, mahekP-codes the clinician roster and cited guideline retrieval, and 11Ananya the nursing workspace. [Team contribution history](https://github.com/AnirudhDabas/core-here/commits/main/)
 
