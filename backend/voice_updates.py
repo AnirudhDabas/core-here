@@ -34,6 +34,7 @@ _RESULT_AT = re.compile(r"\b(?:troponin|result)\b[^.?!]{0,75}\b(?:result at|repo
 _SELECTED_VALUE = re.compile(r"(?:please\s+)?(?:change|correct|replace|update|make)\s+"
                              r"(?:that|it|this)(?:\s+one)?\s+to\s+(\d+(?:\.\d+)?)\s*\.?$", re.I)
 _RETRACTION_VALUE = re.compile(r"(?<![\w.-])(\d+(?:\.\d+)?)\s*" + _UNIT_TEXT + r"\b", re.I)
+_NEGATED_TARGET = re.compile(r"\b(?:minus|negative|not|except)\b|[-−]\s*\d", re.I)
 _WRONG_SOURCE = re.compile(r"\b(?:wrong|another|a different)\s+(?:encounter|visit|patient)\b|"
                             r"\b(?:entered|recorded|filed)\s+in\s+error\b", re.I)
 _RETRACTION_REASON = re.compile(r"\bbecause\s+(.+?)[.?!]*$", re.I | re.S)
@@ -236,7 +237,7 @@ def retraction_proposal(body: ProposalRequest, started: float) -> Proposal | Non
         return _proposal(body, [], ["State why the observation should be withdrawn."], started)
     # A matching collection time must never override an unparsed value or unit.
     remainder = _AT.sub(" ", _RETRACTION_VALUE.sub(" ", target_text))
-    if re.search(r"\d", remainder):
+    if _NEGATED_TARGET.search(target_text) or re.search(r"\d", remainder):
         return _proposal(body, [], ["Confirm the troponin value in ng/L and its collection time."], started)
     values = {float(value) for value in _RETRACTION_VALUE.findall(target_text)}
     hours = {_hour(match) for match in _AT.finditer(target_text)}

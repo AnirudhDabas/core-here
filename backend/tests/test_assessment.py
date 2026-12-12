@@ -93,6 +93,7 @@ def client():
 @pytest.mark.parametrize("target", [
     "999 mg/L at 3 hours", "342 ng/mL at 3 hours", "999 at 3 hours",
     "342 nanograms per milliliter at 3 hours", "-342 ng/L at 3 hours",
+    "minus 342 ng/L", "−342 ng/L", "not 342 ng/L", "342 ng/L at -3 hours",
 ])
 def test_time_cannot_override_an_unverified_withdrawal_value(client, target):
     response = proposal(client, f"Withdraw troponin {target} because it was entered in error.")
