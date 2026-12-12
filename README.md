@@ -1,10 +1,10 @@
 # core-here
 
-**Both routers understood the physician. The update still failed.**
+**An evaluated clinical AI system, from risk prediction to replayable chart corrections.**
 
-**Six Hours** is a Cohere-powered clinical prototype for exploring myocardial infarction (MI) risk by voice. **Intelligence Lab** replays its case reducer and compares the models that interpret a physician’s request.
+Our team built **Six Hours**, a clinical application that pairs a calibrated myocardial infarction (MI) model with Cohere-powered voice interaction and guideline-grounded assessments. **Intelligence Lab** uses the same inference and case-state code to inspect execution traces, compare model behavior, and replay physician-confirmed corrections.
 
-[Six Hours](#six-hours) · [Intelligence Lab](#intelligence-lab) · [Architecture](#architecture) · [Evaluation](#evaluation) · [Run locally](#quickstart)
+[Six Hours](#six-hours) · [MI model](#clinical-prediction-on-held-out-data) · [Intelligence Lab](#intelligence-lab) · [Architecture](#architecture) · [Agent evaluation](#evaluation) · [Run locally](#quickstart)
 
 <picture>
   <source media="(max-width: 600px)" srcset="docs/ui-review/shah-approved-risk-mobile.png">
@@ -25,9 +25,9 @@ Open the fictional Mr. Shah’s chart, review the extracted findings, and confir
 
 The recorded case question is *“Could his kidney disease explain the elevated troponin?”* Its saved answer links two passages from the 2022 ACC Expert Consensus Decision Pathway, including the section on chronic kidney disease. The physician can inspect the text behind the answer. Dictating that the repeat troponin belongs to another encounter takes a different path. The workspace proposes a specific withdrawal and waits for **Apply**. [Grounded answer screenshot](docs/ui-review/opening-brief/grounded-answer-mobile.png) · [Proposal before confirmation](docs/ui-review/opening-brief/proposed-withdrawal-mobile.png)
 
-## Clinical Prediction — Evaluated, Not Just Generated
+## Clinical Prediction on Held-Out Data
 
-The team trained a six-hour logistic regression to compute the numerical MI probability. Ammielle WB contributed the training notebook and model export. The language models interpret physician requests and draft evidence-linked assessments. [Training notebook](models/heart_attack_final.ipynb) · [Numerical scorer](backend/model.py)
+Our team trained a six-hour logistic regression to compute the numerical MI probability. The language models interpret physician requests and draft evidence-linked assessments. [Training notebook](models/heart_attack_final.ipynb) · [Numerical scorer](backend/model.py)
 
 The official grader matched predictions to all **3,000 held-out synthetic encounters**, including **159 MI cases**. It reported **AUROC 0.889**, **calibration slope 1.055**, **calibration intercept 0.113**, and **average calibration error 0.008**. These retrospective results do not establish clinical validity in patients. [Held-out evaluation report](docs/six-hour_model/v7/v7.md#L972-L985)
 
@@ -144,8 +144,6 @@ On the cleaned checkout, the test suites passed **247 Python tests** and **36 fr
 
 Six Hours is a research and demonstration prototype, not a clinically validated medical device. The demo uses authorized fictional encounters. Recommendations require physician review. Protected Health Data Nexus patient rows must stay in the authorized environment and must never be exported or sent to external providers. [Fixture provenance](demo_data/README.md) · [Data-use terms](docs/hdn.md)
 
-Anirudh Dabas implemented the physician voice workflow, evidence-linked corrections, evaluation and replay harness, and Intelligence Lab. [Voice](https://github.com/AnirudhDabas/core-here/commit/bffb65f) · [Assessment](https://github.com/AnirudhDabas/core-here/commit/e1145ae) · [Evaluator](https://github.com/AnirudhDabas/core-here/commit/43f17aa) · [Lab](https://github.com/AnirudhDabas/core-here/commit/c304027)
-
-Ammielle WB contributed the six-hour model and chart integration, Maggie Lu the ED board and patient experience, mahekP-codes the clinician roster and cited guideline retrieval, and 11Ananya the nursing workspace. [Team contribution history](https://github.com/AnirudhDabas/core-here/commits/main/)
+We developed the clinical workflows, predictive model, and engineering tools as a team. [Team contribution history](https://github.com/AnirudhDabas/core-here/commits/main/)
 
 **A model can propose a correction. The application must be able to replay exactly what the physician confirmed.**
