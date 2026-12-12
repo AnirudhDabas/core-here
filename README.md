@@ -25,6 +25,16 @@ Open the fictional Mr. Shah’s chart, review the extracted findings, and confir
 
 The recorded case question is *“Could his kidney disease explain the elevated troponin?”* Its saved answer links two passages from the 2022 ACC Expert Consensus Decision Pathway, including the section on chronic kidney disease. The physician can inspect the text behind the answer. Dictating that the repeat troponin belongs to another encounter takes a different path. The workspace proposes a specific withdrawal and waits for **Apply**. [Grounded answer screenshot](docs/ui-review/opening-brief/grounded-answer-mobile.png) · [Proposal before confirmation](docs/ui-review/opening-brief/proposed-withdrawal-mobile.png)
 
+## Clinical Prediction — Evaluated, Not Just Generated
+
+The team trained a six-hour logistic regression to compute the numerical MI probability. Ammielle WB contributed the training notebook and model export. The language models interpret physician requests and draft evidence-linked assessments. [Training notebook](models/heart_attack_final.ipynb) · [Numerical scorer](backend/model.py)
+
+The official grader matched predictions to all **3,000 held-out synthetic encounters**, including **159 MI cases**. It reported **AUROC 0.889**, **calibration slope 1.055**, **calibration intercept 0.113**, and **average calibration error 0.008**. These retrospective results do not establish clinical validity in patients. [Held-out evaluation report](docs/six-hour_model/v7/v7.md#L972-L985)
+
+<img src="docs/six-hour_model/v7/DabasBeckerPatelLu_mi.png" width="620" alt="Held-out MI calibration plot comparing predicted probability with observed MI frequency.">
+
+*Official held-out calibration figure. The solid curve shows observed MI frequency across predicted probabilities. The dashed diagonal marks perfect calibration.*
+
 ## Intelligence Lab
 
 ### Follow one withdrawn observation
