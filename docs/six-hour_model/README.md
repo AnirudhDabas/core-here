@@ -1,6 +1,6 @@
 # Six-hour model
 
-The challenge submission: one logistic model fit on everything recorded in the first six hours after arrival. The folders `v1` to `v6` are the notebook outputs from Health Data Nexus, oldest to newest; `v6` is the frozen version. They hold aggregate results only.
+The challenge submission uses one logistic model fit on information recorded in the first six hours after arrival. The retained reports cover v2 and v4 through v7. The challenge model was frozen at v6. The v1 and v3 exports contained sampled note text and were excluded from this repository.
 
 ## What it is
 
