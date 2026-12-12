@@ -40,13 +40,17 @@ def project_pair(run):
     from evaluation.__main__ import ROUTERS
     if run["requested_models"] != list(ROUTERS.values()):
         raise ValueError("Expected paired Command A+ and North model identities")
+    scenarios = set(run["scenario_ids"])
+    if (not scenarios or len(scenarios) != len(run["scenario_ids"])
+            or scenarios != {row["scenario_id"] for row in run["results"]}):
+        raise ValueError("Scenario list and comparison results disagree")
     pairs = []
     for scenario in run["scenario_ids"]:
         rows = [r for r in run["results"] if r["scenario_id"] == scenario]
         if len(rows) != 2 or {r["requested_model"] for r in rows} != set(run["requested_models"]):
             raise ValueError("Incomplete model pair")
         left, right = rows
-        case_fields = ("id", "revision", "can_update", "facts", "observations")
+        case_fields = ("id", "revision", "can_update", "facts", "observations", "selected_observation_id")
         if (left["input_sha256"] != right["input_sha256"] or left["scenario"] != right["scenario"]
                 or left["input_sha256"] != hashlib.sha256(left["scenario"]["text"].encode()).hexdigest()
                 or pick(left["initial"], *case_fields) != pick(right["initial"], *case_fields)):

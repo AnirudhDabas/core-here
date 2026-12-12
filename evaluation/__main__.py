@@ -8,6 +8,7 @@ import platform
 import queue
 import subprocess
 import threading
+import time
 from collections import defaultdict
 from datetime import datetime, timezone
 from pathlib import Path
@@ -170,7 +171,16 @@ def write_results(folder, run):
         target = folder / name
         temp = target.with_suffix(".tmp")
         temp.write_text(content, encoding="utf-8")
-        temp.replace(target)
+        # Windows sync clients can briefly hold the previous report open.
+        # Retry only publication, never the scenario or its provider calls.
+        for attempt in range(4):
+            try:
+                temp.replace(target)
+                break
+            except PermissionError:
+                if os.name != "nt" or attempt == 3:
+                    raise
+                time.sleep(0.05 * 2**attempt)
 
 
 def run_live(args):
