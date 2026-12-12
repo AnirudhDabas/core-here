@@ -187,7 +187,8 @@ async function scenarioRun(scenario, seed) {
 }
 
 export function replayCommit(replay, committed) {
-  if (!replay) return {status: 'no_commit'};
+  if (!replay && !committed) return {status: 'no_commit'};
+  if (!committed || !replay?.before || !replay.proposal || !replay.turn) return {status: 'mismatch'};
   const result = applyVoiceProposal(replay.before, replay.proposal, replay.turn);
   return {status: result.status === 'applied' && isDeepStrictEqual(result.state, committed) ?
     'verified' : 'mismatch'};

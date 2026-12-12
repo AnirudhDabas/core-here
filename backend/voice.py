@@ -10,7 +10,7 @@ from starlette.exceptions import HTTPException
 from backend.evidence import _setting
 from backend.voice_answer import answer
 from backend.voice_audio import MAX_FILE_BYTES, MAX_MULTIPART_BYTES, MAX_SECONDS, wav_duration
-from backend.voice_intent import interpret
+from backend.voice_intent import interpret, local_plan
 from backend.voice_provider import elapsed, provider, voice_error
 from backend.voice_schemas import (
     AnswerRequest, AnswerResponse, Identifier, InterpretRequest, InterpretResponse, Proposal, ProposalRequest,
@@ -123,8 +123,11 @@ async def transcribe(request: Request) -> TranscribeResponse:
 async def interpret_route(body: InterpretRequest, request: Request) -> InterpretResponse:
     started = perf_counter()
     _origin(request, body.request_id)
-    async with provider(body.request_id) as client:
-        plan, model, fallback = await interpret(body, client)
+    plan = local_plan(body)
+    model, fallback = None, False
+    if plan is None:
+        async with provider(body.request_id) as client:
+            plan, model, fallback = await interpret(body, client)
     return InterpretResponse(
         **body.model_dump(include={"case_id", "base_revision", "transcript_version", "turn_id", "request_id"}),
         plan=plan, model=model, fallback=fallback, elapsed_ms=elapsed(started),

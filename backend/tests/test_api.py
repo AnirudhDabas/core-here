@@ -38,6 +38,22 @@ def test_voice_module_served_as_javascript(client):
     assert response.headers["content-type"].split(";")[0] == "text/javascript"
 
 
+@pytest.mark.parametrize("value", [-1, "NaN", "Infinity", True])
+def test_invalid_troponin_cannot_produce_a_score(client, value):
+    assert client.post("/predict", json={"troponin_ng_l": [185, value]}).status_code == 422
+
+
+def test_provider_error_does_not_echo_note_text(client, monkeypatch):
+    def fail(note):
+        raise RuntimeError(f"Provider echoed {note}")
+
+    monkeypatch.setattr("backend.app.has_live_access", lambda: True)
+    monkeypatch.setattr("backend.app.extract", fail)
+    response = client.post("/extract", json={"note_text": "Private synthetic example"})
+    assert response.status_code == 502
+    assert "Private synthetic example" not in response.text
+
+
 def test_shah_matches_notebook(client):
     r = client.post("/predict", json=SHAH).json()
     assert r["model_status"] == "ready" and r["imputed"] == []

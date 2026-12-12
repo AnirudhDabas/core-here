@@ -1,4 +1,6 @@
 import json
+import os
+from pathlib import Path
 import re
 from types import SimpleNamespace
 
@@ -6,10 +8,27 @@ import pytest
 from fastapi.testclient import TestClient
 
 from backend.app import app
-from evaluation.__main__ import HERE, ROUTERS, Worker, comparison, configuration, prediction_configuration
+from evaluation.__main__ import HERE, ROUTERS, Worker, comparison, configuration, prediction_configuration, write_results
 from evaluation.report import render
 from evaluation.scoring import score, sources_integral
 from evaluation.service import Services, failure, sanitize, usage
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows file sharing semantics")
+def test_report_recovers_from_transient_file_lock(tmp_path, monkeypatch):
+    replace = Path.replace
+    attempts = []
+
+    def temporarily_locked(source, target):
+        attempts.append(target.name)
+        if attempts == ["run.json", "index.html"]:
+            raise PermissionError("Simulated sharing violation")
+        return replace(source, target)
+
+    monkeypatch.setattr(Path, "replace", temporarily_locked)
+    write_results(tmp_path, {"results": []})
+    assert attempts == ["run.json", "index.html", "index.html"]
+    assert (tmp_path / "index.html").is_file()
 
 
 def test_trace_and_report_never_treat_provider_text_as_markup():
@@ -59,6 +78,8 @@ def test_evidence_references_require_current_facts_and_exact_spans():
                                                                             "text": "snippet"}}],
     }
     assert sources_integral(result, {"initial"})
+    duplicate = {**result, "passages": result["passages"] * 2}
+    assert not sources_integral(duplicate, {"initial"})
     assert not sources_integral(result, {"repeat"})
     result["passages"][0]["relevant_span"]["end"] = 12
     assert not sources_integral(result, {"initial"})
@@ -67,6 +88,12 @@ def test_evidence_references_require_current_facts_and_exact_spans():
 @pytest.fixture(scope="module")
 def frozen():
     return json.loads((HERE / "scenarios.json").read_bytes())
+
+
+def test_replay_rejects_missing_inputs_for_a_committed_revision():
+    with Worker() as worker:
+        worker.send({"type": "replay", "replay": None, "committed": {"revision": 2}})
+        assert worker.receive()["replay"]["status"] == "mismatch"
 
 
 def test_isolated_real_reducer_stale_guard_and_injected_failure(frozen):

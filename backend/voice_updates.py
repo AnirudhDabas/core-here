@@ -23,7 +23,8 @@ _UNKNOWN = re.compile(r"\b(?:unknown|unclear|not documented|wasn['’]t document
 _SYMPTOMS = {"chest_pain", "dyspnea", "diaphoresis", "nausea", "palpitations", "syncope",
              "radiation_of_pain", "cough", "fever"}
 _NUMBER = re.compile(r"\d+(?:\.\d+)?")
-_UNIT = re.compile(r"(?<!\w)(?:ng\s*/\s*l|nanograms?\s+per\s+lit(?:er|re)s?)(?!\w)", re.I)
+_UNIT_TEXT = r"(?:ng\s*/\s*l|nanograms?\s+per\s+lit(?:er|re)s?)"
+_UNIT = re.compile(r"(?<![a-z])" + _UNIT_TEXT + r"(?!\w)", re.I)
 _HOUR_NAMES = dict(zip("zero one two three four five six seven eight nine ten eleven twelve".split(), range(13)))
 _HOUR = r"(\d+(?:\.\d+)?|" + "|".join(_HOUR_NAMES) + r")\s*(?:h|hrs?|hours?)\b"
 _AT = re.compile(r"\b" + _HOUR, re.I)
@@ -32,11 +33,12 @@ _RESULT = re.compile(r"\b(?:available|reported|resulted|came back|returned)\b.{0
 _RESULT_AT = re.compile(r"\b(?:troponin|result)\b[^.?!]{0,75}\b(?:result at|reported at)\s+" + _HOUR, re.I)
 _SELECTED_VALUE = re.compile(r"(?:please\s+)?(?:change|correct|replace|update|make)\s+"
                              r"(?:that|it|this)(?:\s+one)?\s+to\s+(\d+(?:\.\d+)?)\s*\.?$", re.I)
-_RETRACTION_VALUE = re.compile(r"(?<![\d.-])(\d+(?:\.\d+)?)\s*(?=ng\s*/\s*l\b|nanograms?\b)", re.I)
+_RETRACTION_VALUE = re.compile(r"(?<![\w.-])(\d+(?:\.\d+)?)\s*" + _UNIT_TEXT + r"\b", re.I)
+_NEGATED_TARGET = re.compile(r"\b(?:minus|negative|not|except)\b|[-−]\s*\d", re.I)
 _WRONG_SOURCE = re.compile(r"\b(?:wrong|another|a different)\s+(?:encounter|visit|patient)\b|"
                             r"\b(?:entered|recorded|filed)\s+in\s+error\b", re.I)
 _RETRACTION_REASON = re.compile(r"\bbecause\s+(.+?)[.?!]*$", re.I | re.S)
-_LAB_VALUE = r"(?P<value>\d+(?:\.\d+)?)\s*(?:ng\s*/\s*l|nanograms?\s+per\s+lit(?:er|re)s?)"
+_LAB_VALUE = r"(?P<value>\d+(?:\.\d+)?)\s*" + _UNIT_TEXT
 _LAB_COLLECTED = r"(?:collected|drawn|taken)\s+at\s+" + _HOUR
 _LAB_REPORTED = r"(?:reported|available|resulted)\s+at\s+" + _HOUR
 _DATED_TROPONIN = re.compile(
@@ -233,6 +235,10 @@ def retraction_proposal(body: ProposalRequest, started: float) -> Proposal | Non
     reason = " ".join(because.group(1).split()) if because else wrong.group(0) if wrong else None
     if not reason or len(reason) > 600:
         return _proposal(body, [], ["State why the observation should be withdrawn."], started)
+    # A matching collection time must never override an unparsed value or unit.
+    remainder = _AT.sub(" ", _RETRACTION_VALUE.sub(" ", target_text))
+    if _NEGATED_TARGET.search(target_text) or re.search(r"\d", remainder):
+        return _proposal(body, [], ["Confirm the troponin value in ng/L and its collection time."], started)
     values = {float(value) for value in _RETRACTION_VALUE.findall(target_text)}
     hours = {_hour(match) for match in _AT.finditer(target_text)}
     if not hours and (named_hour := _event_time(target_text)) is not None:

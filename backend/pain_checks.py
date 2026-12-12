@@ -71,45 +71,50 @@ end run'''
 
 def sender_kind() -> str:
     kind = os.environ.get("PAIN_SMS_SENDER", "").lower()
-    if kind in {"messages", "log"}:
+    if kind in {"messages", "log", "off"}:
         return kind
+    if kind:
+        return "off"
     return "messages" if sys.platform == "darwin" and shutil.which("osascript") else "log"
 
 
 def send_text(phone: str, body: str) -> tuple[bool, str]:
     """Returns (sent, detail). Never raises."""
     entry = {"to": phone, "body": body, "at": time.time() * 1000, "via": sender_kind()}
+    if entry["via"] == "off":
+        return False, "Text reminders are disabled."
     _outbox.append(entry)
     del _outbox[:-200]
     if entry["via"] == "log":
         entry["ok"] = True
-        # Preserve the original text in the outbox even on Windows consoles with a legacy code page.
-        encoding = getattr(sys.stdout, "encoding", None) or "utf-8"
-        log_line = f"[pain check-in -> ***-***-{phone[-4:]}] {body}"
-        print(log_line.encode(encoding, errors="backslashreplace").decode(encoding), flush=True)
+        print("[pain check-in] Recorded a simulated reminder.", flush=True)
         return True, "recorded (no phone sender on this computer)"
     try:
         service = "imessage" if os.environ.get("PAIN_SMS_SERVICE", "").lower() == "imessage" else "sms"
         r = subprocess.run(["osascript", "-e", APPLESCRIPT, body, phone, service], capture_output=True, text=True, timeout=30)
         entry["ok"] = r.returncode == 0
-        return (True, "sent with Messages") if r.returncode == 0 else (False, (r.stderr or r.stdout).strip()[:200] or "Messages refused the text")
-    except Exception as e:      # Messages missing, timeout, permission prompt not answered
+        return (True, "sent with Messages") if r.returncode == 0 else (False, "Messages refused the text")
+    except (OSError, subprocess.SubprocessError, UnicodeError):
         entry["ok"] = False
-        return False, str(e)[:200]
+        return False, "Messages could not send the reminder."
 
 
 def start_call(phone: str) -> tuple[bool, str]:
     """Opens a phone call to the patient. On a Mac this goes through the paired iPhone, and macOS shows a Call button
     the nurse has to click; it never dials by itself. Never raises."""
-    _outbox.append({"to": phone, "body": "(phone call)", "at": time.time() * 1000, "via": sender_kind()})
-    if sender_kind() == "log":
-        print(f"[pain check-in → {mask(phone)}] (phone call requested)", flush=True)
+    sender = sender_kind()
+    if sender == "off":
+        return False, "Phone calls are disabled."
+    _outbox.append({"to": phone, "body": "(phone call)", "at": time.time() * 1000, "via": sender})
+    del _outbox[:-200]
+    if sender == "log":
+        print("[pain check-in] Recorded a simulated call.", flush=True)
         return True, "recorded (no phone on this computer)"
     try:
         r = subprocess.run(["open", f"tel://{phone}"], capture_output=True, text=True, timeout=15)
-        return (True, "call opened") if r.returncode == 0 else (False, (r.stderr or "macOS couldn't start the call").strip()[:200])
-    except Exception as e:
-        return False, str(e)[:200]
+        return (True, "call opened") if r.returncode == 0 else (False, "macOS couldn't start the call.")
+    except (OSError, subprocess.SubprocessError, UnicodeError):
+        return False, "Could not open the phone app."
 
 
 # ----- model -----

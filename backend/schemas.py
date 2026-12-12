@@ -7,7 +7,7 @@ heart_attack_final.ipynb.
 
 from __future__ import annotations
 
-from typing import Literal, Optional
+from typing import Annotated, Literal, Optional
 
 from pydantic import BaseModel, Field
 
@@ -46,7 +46,9 @@ class ClinicalInput(BaseModel):
     sex: Optional[Literal["M", "F"]] = None
     comorbidities: list[Comorbidity] = []
     prior_ischemic_heart_disease: bool = Field(False, description="prior MI, stent, PCI, CABG, CAD or IHD")
-    troponin_ng_l: list[float] = Field([], description="results in collection order; empty = not measured")
+    troponin_ng_l: list[Annotated[float, Field(ge=0, allow_inf_nan=False, strict=True)]] = Field(
+        default_factory=list, description="results in collection order; empty = not measured"
+    )
     ecg: Optional[Ecg] = Field(None, description="null = no ECG done")
     symptoms: Symptoms = Symptoms()
     resp_rate_first: Optional[float] = Field(None, ge=0, le=80, description="first respiratory rate; null = imputed")

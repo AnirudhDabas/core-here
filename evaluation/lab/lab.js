@@ -99,7 +99,9 @@ function reproduce(t) {
     structuredClone(proposal),
     structuredClone(turn),
   );
-  return { replay, match: JSON.stringify(stable(replay.state)) === JSON.stringify(stable(t.committed)) };
+  const match = replay.status === 'applied' &&
+    JSON.stringify(stable(replay.state)) === JSON.stringify(stable(t.committed));
+  return { replay, match };
 }
 function stages(t) {
   const result = [];

@@ -28,6 +28,8 @@ def sources_integral(result, active_facts, answer=False):
     if not result:
         return False
     passages = {p["id"]: p for p in result.get("passages", [])}
+    if len(passages) != len(result.get("passages", [])):
+        return False
     for passage in passages.values():
         span = passage.get("relevant_span")
         if span and not (0 <= span["start"] < span["end"] <= len(passage["text"]) and
