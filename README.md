@@ -138,7 +138,9 @@ $receipt = Read-Host 'Paste the run.json path printed by the evaluator'
 .\.venv\Scripts\python.exe -m evaluation replay "$receipt"
 ```
 
-On the cleaned checkout, the test suites passed **247 Python tests** and **36 frontend tests**. Six optional live-provider checks were skipped. The offline evaluator made **zero provider calls** and replayed **six commits with zero state mismatches**. [Evaluation guide](evaluation/README.md) · [Lab walkthrough](docs/INTELLIGENCE_LAB.md)
+The review run passed **273 Python tests** and **36 frontend tests**. Six optional live-provider checks were skipped. With a zero-call budget, replay reproduced six development commits and two holdout commits with **zero state mismatches**. These checks exercise local behavior. The model comparisons above come from recorded provider runs.
+
+[Engineering review and latency profile](docs/ENGINEERING_REVIEW.md) · [Evaluation guide](evaluation/README.md) · [Lab walkthrough](docs/INTELLIGENCE_LAB.md)
 
 ## Scope and project credits
 

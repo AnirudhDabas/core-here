@@ -20,7 +20,7 @@ SIX_HOURS_INTELLIGENCE_LAB=1 SIX_HOURS_MODE=demo MODEL_SELECTION=approved PAIN_S
 
 Open the Lab on the same computer. Recorded views work without credentials. **Save offline Lab** downloads one HTML file containing the archive and current case reducer. The live pair requires locally configured Cohere access.
 
-In the delivered Windows worktree you can reuse the team's installed environment. From `dil-intelligence-lab`, set the variables above, set `$env:MODEL_SELECTION='approved'` and `$env:SIX_HOURS_MODE='demo'`, then run `../ai-hackathon/.venv/Scripts/python.exe -m uvicorn backend.app:app --host 127.0.0.1 --port 8176`. For live Cohere access, `CLINICAL_ENV_FILE` can point to the existing ignored credential file.
+See the [standalone setup](../README.md#quickstart) for dependency installation and server-side credentials.
 
 [Local Lab](http://127.0.0.1:8176/lab) · [Developer roster](http://127.0.0.1:8176/developer)
 
@@ -86,6 +86,6 @@ The branch contains the reviewed projection, source hashes and separate live nav
 
 [Rendered screenshots](ui-review/intelligence-lab/)
 
-## Verification on this branch
+## Offline verification
 
-The backend and evaluator suite passed 241 tests with three optional live tests skipped. All 36 frontend tests passed. The replay CLI reproduced 17 saved commits across the four source runs with zero mismatches. Desktop and phone browser checks exercised all six failures offline. A separate browser opened the downloaded HTML with networking disabled and verified the commit and duplicate-Apply guard. The physician screenshare passed all 16 stops at three widths, including a desktop run with the live case question, confirmed correction and assessment refresh enabled.
+Desktop and phone checks exercised all six simulations. The downloaded HTML replayed the saved correction with networking disabled. The physician tour passed all 16 stops at 1366, 390 and 320 pixels. The [engineering review](ENGINEERING_REVIEW.md) separates archived provider calls from current offline tests and explains how to reproduce the checks.
