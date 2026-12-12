@@ -19,6 +19,21 @@ def clean(monkeypatch):
     yield
 
 
+def test_disabled_sender_prevents_direct_delivery_on_mac(monkeypatch):
+    monkeypatch.setenv("PAIN_SMS_SENDER", "off")
+    monkeypatch.setattr(pc.sys, "platform", "darwin")
+    monkeypatch.setattr(pc.shutil, "which", lambda name: "/usr/bin/osascript")
+    monkeypatch.setattr(pc.subprocess, "run", lambda *args, **kwargs: pytest.fail("Unexpected delivery"))
+    assert not pc.send_text("+14165550123", "Synthetic reminder")[0]
+    assert not pc.start_call("+14165550123")[0]
+    assert not pc._outbox
+
+
+def test_log_sender_keeps_private_links_out_of_stdout(capsys):
+    pc.send_text("+14165550123", "Synthetic patient link ?t=private-example")
+    assert "private-example" not in capsys.readouterr().out
+
+
 def test_start_sends_masked_and_schedules():
     s = client.post("/pain-checks/shah-demo", json={"phone": "416 555 0123", "interval_min": 30, "first_name": "Rohan"}).json()
     assert s["active"] and s["phone"] == "•••-•••-0123" and s["sender"] == "log"
@@ -119,7 +134,7 @@ def test_message_history_is_scoped_redacted_and_keeps_sender_outcome(monkeypatch
 
 
 
-def test_survey_reminders_text_the_patient_view_and_skip_when_answered():
+def test_survey_reminders_text_the_patient_view_and_skip_when_answered(monkeypatch):
     from backend import patient_view as pv
     from backend.tests.test_patient_view import BRIEF
     pv._links.clear()
@@ -131,6 +146,8 @@ def test_survey_reminders_text_the_patient_view_and_skip_when_answered():
     assert r["survey_on"] and r["phone"] == "•••-•••-0123" and r["survey_last_sent_at"]
     assert f"http://ward.test:8000/patient.html?t={token}" in pc._outbox[-1]["body"] and pc._outbox[-1]["body"].startswith("Dil-agent · Hi Rohan")
     m = pc._monitors["shah-demo"]
+    # Submit halfway through the interval, independent of test execution speed.
+    monkeypatch.setattr(pv, "_now", lambda: m["survey_last_sent_at"] / 1000 + 1800)
     client.post(f"/patient-view/{token}/survey", json={"feeling": "same", "symptoms": ["none"]})
     sent = len(pc._outbox)
     assert pc.tick(m["survey_next_at"] + 1) == 1 and len(pc._outbox) == sent          # answered within the hour: skipped

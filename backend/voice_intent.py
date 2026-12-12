@@ -115,7 +115,7 @@ def parse_provider_plan(text: str, transcript: str) -> Plan:
     return PLAN.validate_python({"action": action, **fields})
 
 
-async def interpret(body: InterpretRequest, client) -> tuple[Plan, str | None, bool]:
+def local_plan(body: InterpretRequest) -> Plan | None:
     selection = body.selected_observation_id
     if selection is not None and not any(o.id == selection for o in body.observations):
         raise voice_error(422, "unknown_observation", "The selected observation is no longer in this snapshot.",
@@ -124,23 +124,28 @@ async def interpret(body: InterpretRequest, client) -> tuple[Plan, str | None, b
     if not transcript:
         raise voice_error(422, "empty_transcript", "Enter or record an utterance first.", body.request_id)
     if _SIDE_EFFECT.search(transcript):
-        return Unsupported(action="unsupported", reason="Voice cannot carry out external clinical actions."), None, False
+        return Unsupported(action="unsupported", reason="Voice cannot carry out external clinical actions.")
     if _COMPOUND.search(transcript):
-        return Clarify(action="clarify", question="Which action should I handle first? Submit one complete request."), None, False
+        return Clarify(action="clarify", question="Which action should I handle first? Submit one complete request.")
     if not selection and _AMBIGUOUS.search(transcript):
         return Clarify(action="clarify", question="Which recorded observation should be corrected?",
-                       candidate_ids=[observation.id for observation in body.observations]), None, False
+                       candidate_ids=[observation.id for observation in body.observations])
     if _HYPOTHETICAL.search(transcript):
         if len(transcript) > 600:
-            return Clarify(action="clarify", question="Submit a shorter question about one clinical issue."), None, False
-        return ClinicalQuestion(action="clinical_question", question=transcript), None, False
+            return Clarify(action="clarify", question="Submit a shorter question about one clinical issue.")
+        return ClinicalQuestion(action="clinical_question", question=transcript)
     if requests_retraction(transcript) and may_propose(transcript):
-        return ClinicalUpdate(action="clinical_update", exact_update_text=body.transcript), None, False
+        return ClinicalUpdate(action="clinical_update", exact_update_text=body.transcript)
+    return None
+
+
+async def interpret(body: InterpretRequest, client) -> tuple[Plan, str | None, bool]:
+    transcript = body.transcript.strip()
     payload = {
         "transcript": body.transcript,
         "targets": TARGETS,
         "observations": [o.model_dump() for o in body.observations],
-        "selected_observation_id": selection,
+        "selected_observation_id": body.selected_observation_id,
     }
     if body.previous_question and read_only(transcript):
         payload["previous_question"] = body.previous_question

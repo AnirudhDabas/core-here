@@ -90,6 +90,22 @@ def client():
         yield instance
 
 
+@pytest.mark.parametrize("target", [
+    "999 mg/L at 3 hours", "342 ng/mL at 3 hours", "999 at 3 hours",
+    "342 nanograms per milliliter at 3 hours", "-342 ng/L at 3 hours",
+])
+def test_time_cannot_override_an_unverified_withdrawal_value(client, target):
+    response = proposal(client, f"Withdraw troponin {target} because it was entered in error.")
+    assert response.status_code == 200
+    assert response.json()["status"] == "clarify"
+    assert response.json()["operations"] == []
+
+
+def test_compact_unit_identifies_one_result(client):
+    result = proposal(client, "Withdraw troponin 342ng/L because it was entered in error.").json()
+    assert result["operations"][0]["fact_id"] == "repeat"
+
+
 def test_retraction_rebuilds_only_affected_items_and_removes_the_old_rise(client, mock_provider):
     baseline = refresh(client)
     assert baseline.status_code == 200
@@ -160,6 +176,31 @@ def test_ambiguous_or_unexplained_retraction_stays_read_only(client, statement):
     assert result.status_code == 200
     assert result.json()["status"] == "clarify"
     assert result.json()["operations"] == []
+
+
+def test_mixed_revision_snapshot_cannot_restore_a_withdrawn_trend(client, mock_provider):
+    first = refresh(client).json()
+    current = refresh(client, 2, facts=FACTS[:1], observations=OBSERVATIONS[:1]).json()
+    previous = snapshot(current)
+    previous["items"] = first["items"]
+    # A draft may cite only a surviving fact while describing the old trend.
+    draft = next(i for i in previous["items"] if i["id"] == assessment.INTERPRETATION)
+    draft["supporting_fact_ids"] = ["initial"]
+    response = refresh(client, 3, facts=FACTS[:1], observations=OBSERVATIONS[:1],
+                       previous=previous).json()
+    assert "troponin-trend" not in {item["id"] for item in response["items"]}
+    assert all(item["text"] != draft["text"] for item in response["items"])
+    assert response["diff"]["full_review"]
+
+
+def test_inconsistent_cached_calculation_is_rebuilt(client, mock_provider):
+    previous = snapshot(refresh(client).json())
+    trend = next(i for i in previous["items"] if i["id"] == "troponin-trend")
+    trend["text"] = "Stale calculation"
+    response = refresh(client, 2, previous=previous).json()
+    current = next(i for i in response["items"] if i["id"] == "troponin-trend")
+    assert "+157" in current["text"]
+    assert "troponin-trend" not in response["diff"]["still_supported"]
 
 
 def test_an_older_revision_cannot_claim_a_newer_assessment(client, mock_provider):

@@ -119,7 +119,8 @@ def prepare(body: AssessmentRefreshRequest) -> ReviewPlan:
     if impact:
         affected.update(impact.domains)
     known_ids = guideline_collection()
-    uncertain_item = any(key not in ITEM_DOMAINS or set(item.dependency_domains) != set(ITEM_DOMAINS[key])
+    uncertain_item = any(item.case_revision != old.case_revision or key not in ITEM_DOMAINS
+                         or set(item.dependency_domains) != set(ITEM_DOMAINS[key])
                          or not set(item.supporting_passage_ids) <= known_ids.keys()
                          for key, item in previous.items())
     full = bool(not used_version or not complete or "unknown" in affected or uncertain_item or
@@ -153,9 +154,18 @@ def prepare(body: AssessmentRefreshRequest) -> ReviewPlan:
         unresolved.append("Confirm collection and availability times for results excluded from the calculation.")
     for key, prior in previous.items():
         dependencies = set(ITEM_DOMAINS.get(key, DOMAINS))
-        if not (full or dependencies & affected or prior.review_status == "awaiting_review" or
+        if (full or dependencies & affected or prior.review_status == "awaiting_review" or
                 not set(prior.supporting_fact_ids) <= fact_ids):
-            items[key] = prior.model_copy(update={"case_revision": body.case_revision})
+            continue
+        if key == INTERPRETATION:
+            if measurements and measurements[-1].fact_id in prior.supporting_fact_ids and prior.supporting_passage_ids:
+                items[key] = prior.model_copy(update={"case_revision": body.case_revision})
+            continue
+        # Preserve review status only if the newly computed record agrees in every other field.
+        if key in items:
+            reviewed = items[key].model_copy(update={"review_status": prior.review_status})
+            if reviewed == prior.model_copy(update={"case_revision": body.case_revision}):
+                items[key] = reviewed
     reused = {key for key, item in items.items() if key in previous and
               item.model_dump(exclude={"case_revision"}) == previous[key].model_dump(exclude={"case_revision"}) and
               not full and not (set(ITEM_DOMAINS[key]) & affected) and item.review_status != "awaiting_review"}
@@ -166,7 +176,8 @@ async def _interpret(body: AssessmentRefreshRequest, plan: ReviewPlan, client):
     refs, mode, ranker = await rank_guidelines(
         client, "Serial cardiac troponin, myocardial injury and renal impairment in clinical assessment",
     )
-    obs = [fact for fact in body.facts if fact.id in {row.fact_id for row in plan.measurements}]
+    facts_by_id = {fact.id: fact for fact in body.facts}
+    obs = [facts_by_id[row.fact_id] for row in plan.measurements]
     other = [fact for fact in body.facts if domain_for(fact.field) in {"ecg", "renal"}]
     facts = [*obs[-8:], *other[:12]]
     payload = {

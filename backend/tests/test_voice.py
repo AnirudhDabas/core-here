@@ -211,6 +211,16 @@ def test_orders_cannot_become_chart_mutations(client, fake):
     assert client.post("/voice/interpret", json={**TURN, "transcript": utterance}).json()["plan"]["action"] == "unsupported"
 
 
+def test_explicit_withdrawal_needs_no_provider_context(client, monkeypatch):
+    def unexpected_provider(request_id):
+        pytest.fail("A local decision opened a provider context")
+
+    monkeypatch.setattr(voice, "provider", unexpected_provider)
+    text = "Withdraw troponin 342 ng/L because it was entered in error."
+    response = client.post("/voice/interpret", json={**TURN, "transcript": text})
+    assert response.json()["plan"]["action"] == "clinical_update"
+
+
 def test_provider_access_has_no_fallback_and_error_omits_provider_detail(client, monkeypatch):
     from backend import voice_provider
     calls = AsyncMock(side_effect=ProviderError(403))

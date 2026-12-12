@@ -70,10 +70,10 @@ def _cohere(call):
         raise HTTPException(503, "Cohere is not configured: set COHERE_API_KEY in .env")
     try:
         return call()
-    except ValueError as exc:
-        raise HTTPException(422, str(exc))
-    except Exception as exc:  # API or parsing failure: report it, never invent facts
-        raise HTTPException(502, f"External call failed: {type(exc).__name__}: {exc}")
+    except ValueError:
+        raise HTTPException(422, "The request or provider response could not be validated.") from None
+    except Exception:
+        raise HTTPException(502, "The external service could not complete the request.") from None
 
 
 TABLE_FIELDS = ("age", "sex", "comorbidities", "troponin", "ecg", "respiratory_rate")
