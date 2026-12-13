@@ -1,41 +1,39 @@
 # core-here
 
-**An evaluated clinical AI system, from risk prediction to replayable chart corrections.**
+**Six Hours** pairs a myocardial infarction (MI) risk model with a voice-driven clinical application. **Intelligence Lab** tests the same workflows on synthetic cases.
 
-Our team built **Six Hours**, a clinical application that pairs a calibrated myocardial infarction (MI) model with Cohere-powered voice interaction and guideline-grounded assessments. **Intelligence Lab** uses the same inference and case-state code to inspect execution traces, compare model behavior, and replay physician-confirmed corrections.
+- [MI model](backend/model.py) · Logistic regression using the first six hours of observations. [AUROC 0.889 on 3,000 held-out synthetic encounters](docs/six-hour_model/v7/v7.md?plain=1#L972-L985).
+- [Clinical application](frontend/voice-controller.mjs) · Ask a question by voice, inspect cited evidence and confirm chart corrections.
+- [Evaluation harness](evaluation/__main__.py) · Compare routers, inspect [execution traces](evaluation/lab/recordings.json) and [replay commits](evaluation/worker.mjs) offline.
 
-[Six Hours](#six-hours) · [MI model](#clinical-prediction-on-held-out-data) · [Intelligence Lab](#intelligence-lab) · [Architecture](#architecture) · [Agent evaluation](#evaluation) · [Run locally](#quickstart)
+[Run locally](#quickstart) · [Intelligence Lab](#intelligence-lab) · [Architecture](#architecture) · [Agent evaluation](#evaluation)
 
 <picture>
   <source media="(max-width: 600px)" srcset="docs/ui-review/shah-approved-risk-mobile.png">
   <img src="docs/ui-review/shah-approved-risk.png" alt="Six Hours shows 61.6% MI probability for the synthetic Shah chart and the two leading model drivers.">
 </picture>
 
-## Where the workflow broke
-
-> Record troponin 410 ng/L collected at 4 hours and reported at 5 hours.
-
-In the recorded development run, Command A+ and North Experimental both routed this instruction to a clinical update. The shared proposal step still asked for clarification. The physician had already supplied the value, unit, collection time and reporting time. The same failure occurred when the speaker corrected a value mid-sentence.
-
-A bounded deterministic parser now recognizes a single, fully specified troponin result and an explicit “sorry” correction. It hands the result to the existing validator. Across the two cases and two routers, all four reruns reached a refreshed assessment, with **zero provider calls in the proposal step**. The before-and-after execution traces let you inspect what changed while holding the utterance fixed. [Parser](backend/voice_updates.py) · [Recorded findings](docs/voice-evaluation-results.md)
-
 ## Six Hours
 
-Open the fictional Mr. Shah’s chart, review the extracted findings, and confirm them. For his first six hours of observations, the approved logistic regression returned **0.6159**, displayed as **61.6% MI probability at presentation**. Troponin level and change accounted for a **+39.0 percentage-point** difference from the model’s reference for that driver. Pathological Q waves accounted for **+15.0 points** against their own reference. Each comparison varies one driver at a time on the probability scale. [Numerical scorer](backend/model.py) · [Clinical workspace guide](CLINICAL_WORKSPACE.md)
+The model estimates whether MI was present when the patient arrived. For the fictional Mr. Shah, the **61.6%** estimate (0.6159) uses a repeat troponin measured three hours later. This score was unavailable at arrival.
+
+Troponin level and change accounted for a **+39.0 percentage-point** difference from the model’s reference for that driver. Pathological Q waves accounted for **+15.0 points** against their own reference. Each comparison varies one driver at a time on the probability scale. [Driver calculation](frontend/case-data.js#L3-L12) · [Clinical workspace guide](CLINICAL_WORKSPACE.md)
 
 The recorded case question is *“Could his kidney disease explain the elevated troponin?”* Its saved answer links two passages from the 2022 ACC Expert Consensus Decision Pathway, including the section on chronic kidney disease. The physician can inspect the text behind the answer. Dictating that the repeat troponin belongs to another encounter takes a different path. The workspace proposes a specific withdrawal and waits for **Apply**. [Grounded answer screenshot](docs/ui-review/opening-brief/grounded-answer-mobile.png) · [Proposal before confirmation](docs/ui-review/opening-brief/proposed-withdrawal-mobile.png)
 
 ## Clinical Prediction on Held-Out Data
 
-Our team trained a six-hour logistic regression to compute the numerical MI probability. The language models interpret physician requests and draft evidence-linked assessments. [Training notebook](models/heart_attack_final.ipynb) · [Numerical scorer](backend/model.py)
+Our team trained the logistic regression that computes the MI probability. The [fitted artifact](models/mi_model.joblib) supplies the imputation values, scaling parameters, coefficients and intercept. The language models interpret physician requests and draft evidence-linked assessments. [Training notebook](models/heart_attack_final.ipynb) · [Numerical scorer](backend/model.py)
 
-The official grader matched predictions to all **3,000 held-out synthetic encounters**, including **159 MI cases**. It reported **AUROC 0.889**, **calibration slope 1.055**, **calibration intercept 0.113**, and **average calibration error 0.008**. These retrospective results do not establish clinical validity in patients. [Held-out evaluation report](docs/six-hour_model/v7/v7.md#L972-L985)
+The official grader matched predictions to all **3,000 held-out synthetic encounters**, including **159 MI cases**. It reported **AUROC 0.889**, **calibration slope 1.055**, **calibration intercept 0.113**, and **average calibration error 0.008**. These retrospective results do not establish clinical validity in patients. [Held-out evaluation report](docs/six-hour_model/v7/v7.md?plain=1#L972-L985)
 
 <img src="docs/six-hour_model/v7/DabasBeckerPatelLu_mi.png" width="620" alt="Held-out MI calibration plot comparing predicted probability with observed MI frequency.">
 
 *Official held-out calibration figure. The solid curve shows observed MI frequency across predicted probabilities. The dashed diagonal marks perfect calibration.*
 
 ## Intelligence Lab
+
+The [scenario runner](evaluation/__main__.py) drives the clinical API and voice controller with synthetic cases. The Lab lets you follow one run from transcript to committed revision, compare two routing decisions, or reproduce a failure without touching the open chart.
 
 ### Follow one withdrawn observation
 
@@ -77,8 +75,8 @@ flowchart TD
 | Interpretation and drafting | `command-a-plus-05-2026` | Default physician voice router. Also extracts chart findings and drafts answers and interpretations against supplied evidence. |
 | Guideline retrieval | `embed-v4.0` | Embeds the query and passages in the Canadian Cardiovascular Society retrieval pipeline. |
 | Passage ordering | `rerank-v5.0-pro` | Ranks retrieved candidates by relevance. Source identifiers travel with the selected text. |
-| Comparison router | `north-internal-experimental` | Alternative for paired physician voice evaluation. The separate ED board has its own model setting and defaults to North. |
-| MI probability | `models/mi_model.joblib` | The approved export supplies imputation medians, scaling, weights and intercept. The scorer returns a probability and signed log-odds contributions. |
+| Comparison router | Experimental Cohere model | Alternative in paired physician voice runs. The ED board has its own configuration. |
+| MI probability | `models/mi_model.joblib` | The local scorer returns a probability and signed log-odds contributions. |
 
 [Voice routing](backend/voice_provider.py) · [Chart extraction](extraction/extract.py) · [Guideline retrieval](backend/ccs_retrieval.py) · [Assessment drafting](backend/assessment.py) · [ED board configuration](backend/board.py)
 
@@ -86,7 +84,7 @@ flowchart TD
 
 The harness runs the same synthetic input and starting case through both router configurations. It alternates model order, disables router fallback and SDK retries for the comparison, and records actual provider identity. Confirmation is simulated only for a proposal meeting the scenario’s frozen criteria. Provider timings below come from the **saved live runs**.
 
-| Recorded measure | Command A+ | North Experimental |
+| Recorded measure | Command A+ | Experimental router |
 |---|---:|---:|
 | Development workflows passed | 9 / 12 | 10 / 12 |
 | Correct intent on provider-handled routes | 6 / 7 | 7 / 7 |
@@ -96,6 +94,14 @@ The harness runs the same synthetic input and starting case through both router 
 | Frozen holdout workflows passed | 4 / 4 | 4 / 4 |
 
 Five development cases per configuration used deterministic routing. Only one holdout case per configuration needed a provider-routed intent. These small cohorts measure workflow behavior. They cannot establish a model ranking or clinical accuracy. In **Router comparison**, inspect either side of a pair or explicitly request the separate live navigation comparison, capped at two provider calls. [Frozen scenarios](evaluation/scenarios.json) · [Scoring rules](evaluation/scoring.py) · [Saved comparison screenshot](docs/ui-review/intelligence-lab/comparison.png)
+
+### When both routers got the intent right
+
+> Record troponin 410 ng/L collected at 4 hours and reported at 5 hours.
+
+In the recorded development run, both routers classified this instruction as a clinical update. The shared proposal step still asked for clarification. The physician had already supplied the value, unit, collection time and reporting time. The same failure occurred when the speaker corrected a value mid-sentence.
+
+A bounded deterministic parser now recognizes a single, fully specified troponin result and an explicit “sorry” correction. It hands the result to the existing validator. Across the two cases and two routers, all four reruns reached a refreshed assessment, with **zero provider calls in the proposal step**. The before-and-after execution traces let you inspect what changed while holding the utterance fixed. [Parser](backend/voice_updates.py) · [Recorded findings](docs/voice-evaluation-results.md)
 
 ### Failure and recovery
 
@@ -112,7 +118,9 @@ The Lab labels its isolated fault simulations. The recorded timeout was injected
 
 ## Quickstart
 
-From the checkout root in Windows PowerShell, with Python 3.11 and Node.js 24:
+From the checkout root, use Python 3.11 and Node.js 24. The commands enable the developer Lab, select the approved model and disable outbound reminders.
+
+**Windows PowerShell**
 
 ```powershell
 py -3.11 -m venv .venv
@@ -124,21 +132,37 @@ $env:PAIN_SMS_SENDER = 'off'
 .\.venv\Scripts\python.exe -m uvicorn backend.app:app --host 127.0.0.1 --port 8186
 ```
 
+<details>
+<summary>macOS and Linux (Bash, syntax checked only)</summary>
+
+```bash
+python3.11 -m venv .venv
+.venv/bin/python -m pip install -r requirements.txt
+export SIX_HOURS_INTELLIGENCE_LAB=1 SIX_HOURS_MODE=demo MODEL_SELECTION=approved PAIN_SMS_SENDER=off
+.venv/bin/python -m uvicorn backend.app:app --host 127.0.0.1 --port 8186
+```
+
+For the checks below, use `.venv/bin/python` in place of the Windows executable and `read -r receipt` to enter the receipt path.
+
+</details>
+
 Open the clinical app at **/** or the engineering workspace at **/lab**. **/developer** opens the roster with a Lab entry. In the Lab, **Save offline Lab** downloads one HTML file with the recordings and reducer embedded. It replays after disconnecting. [Local clinical app](http://127.0.0.1:8186/) · [Local Intelligence Lab](http://127.0.0.1:8186/lab)
 
-Local scoring, saved comparisons, and replay work without credentials. Live transcription, model-backed extraction and drafting, embedding, and reranking require server-side Cohere access. Set `COHERE_API_KEY` in your environment or ignored local `.env`. The live pair also requires access to North Experimental.
+Local scoring, saved comparisons, and replay work without credentials. Live transcription, model-backed extraction and drafting, embedding, and reranking require server-side Cohere access. Set `COHERE_API_KEY` in your environment or ignored local `.env`. The optional live comparison requires access to both routers.
 
 In a second PowerShell window, run the checks and replay the receipt that the offline evaluator creates:
 
 ```powershell
 .\.venv\Scripts\python.exe -m pytest -q
 node --test frontend/tests/*.test.mjs
-.\.venv\Scripts\python.exe -m evaluation run --label offline
+.\.venv\Scripts\python.exe -m evaluation run --split development --budget 0 --label offline
 $receipt = Read-Host 'Paste the run.json path printed by the evaluator'
 .\.venv\Scripts\python.exe -m evaluation replay "$receipt"
 ```
 
-The review run passed **273 Python tests** and **36 frontend tests**. Six optional live-provider checks were skipped. With a zero-call budget, replay reproduced six development commits and two holdout commits with **zero state mismatches**. These checks exercise local behavior. The model comparisons above come from recorded provider runs.
+For the frozen split, repeat the run and replay with `--split holdout` on the run command.
+
+The Windows review run passed **273 Python tests** and **36 frontend tests**. Six optional live-provider checks were skipped. With a zero-call budget, replay reproduced six development commits and two holdout commits with **zero state mismatches**. These checks exercise local behavior. The model comparisons above come from recorded provider runs.
 
 [Engineering review and latency profile](docs/ENGINEERING_REVIEW.md) · [Evaluation guide](evaluation/README.md) · [Lab walkthrough](docs/INTELLIGENCE_LAB.md)
 
