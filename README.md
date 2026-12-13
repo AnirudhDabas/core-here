@@ -10,12 +10,12 @@
 
 <picture>
   <source media="(max-width: 600px)" srcset="docs/ui-review/shah-approved-risk-mobile.png">
-  <img src="docs/ui-review/shah-approved-risk.png" alt="Six Hours shows 61.6% MI probability for the synthetic Shah chart and the two leading model drivers.">
+  <img src="docs/ui-review/shah-approved-risk.png" alt="Six Hours shows a 61.6% MI estimate for the fictional Mr. Shah after his three-hour troponin result, with the two leading model drivers.">
 </picture>
 
 ## Six Hours
 
-The model estimates whether MI was present when the patient arrived. For the fictional Mr. Shah, the **61.6%** estimate (0.6159) uses a repeat troponin measured three hours later. This score was unavailable at arrival.
+In the screenshot, [“at presentation”](docs/data_dictionary.md?plain=1#L7) refers to whether MI was present when the patient arrived. The model uses information available during the first six hours. The fictional Mr. Shah’s **61.6%** estimate (0.6159) includes his three-hour troponin result and was unavailable at arrival.
 
 Troponin level and change accounted for a **+39.0 percentage-point** difference from the model’s reference for that driver. Pathological Q waves accounted for **+15.0 points** against their own reference. Each comparison varies one driver at a time on the probability scale. [Driver calculation](frontend/case-data.js#L3-L12) · [Clinical workspace guide](CLINICAL_WORKSPACE.md)
 
